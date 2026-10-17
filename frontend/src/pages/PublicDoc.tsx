@@ -328,7 +328,7 @@ export function PublicInvoicePage() {
           <div className="grand"><span>남은 금액</span><span>{won(inv.balance)}</span></div>
         </div>
         {account && inv.balance > 0 && (
-          <div className="card card-pad row" style={{ marginTop: 20, background: 'var(--blue-50)' }}>
+          <div className="card card-pad row tint" style={{ marginTop: 20 }}>
             <div><div className="muted small">입금 계좌</div><strong style={{ fontSize: 17 }}>{account}</strong></div>
             <span className="spacer" />
             <button className="btn btn-primary btn-sm no-print" onClick={copy}>{copied ? '복사됨' : '계좌 복사'}</button>

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { createPortal } from 'react-dom'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import type { ContractStatus, InvoiceStatus, QuoteStatus } from '../types'
@@ -55,14 +56,16 @@ export function Empty({ title, desc, action }: { title: string; desc: string; ac
   )
 }
 
+/** body 바로 아래에 띄운다 — 유리 카드(backdrop-filter) 안에서 열면 fixed 배경이 카드 안에 갇히기 때문 */
 export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
-  return (
+  return createPortal(
     <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="modal" role="dialog" aria-label={title}>
         <h2>{title}</h2>
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
 
