@@ -14,7 +14,7 @@
 ![SQLAlchemy](https://img.shields.io/badge/SQLAlchemy-2.1-1544b8)
 ![PRO](https://img.shields.io/badge/PRO-월_9,900원-d4a63a)
 
-<img src="docs/screenshots/dashboard.png" alt="대시보드" width="900" />
+<img src="docs/screenshots/dashboard.webp" alt="대시보드" width="900" />
 
 </div>
 
@@ -60,70 +60,87 @@
 ### 견적서 — 작성하면 바로 문서가 됩니다
 | 작성 | 출력 (인쇄 · PDF) |
 |---|---|
-| <img src="docs/screenshots/quote-edit.png" alt="견적서 작성" /> | <img src="docs/screenshots/quote-full.png" alt="견적서 출력" /> |
+| <img src="docs/screenshots/quote-edit.webp" alt="견적서 작성" /> | <img src="docs/screenshots/quote-full.webp" alt="견적서 출력" /> |
 
 ### 분할 청구 — 착수금·잔금을 한 번에
-<img src="docs/screenshots/split-modal.png" alt="분할 청구" width="900" />
+<img src="docs/screenshots/split-modal.webp" alt="분할 청구" width="900" />
 
 ### 계약서 — 견적 내용으로 조항이 채워집니다
-<img src="docs/screenshots/contract.png" alt="계약서" width="900" />
+<img src="docs/screenshots/contract.webp" alt="계약서" width="900" />
 
 ### 청구·입금 — 받을 돈만 모아 보고, 나눠 받은 돈도 기록
 | 청구서 목록 | 입금 기록 · 안내 문자 |
 |---|---|
-| <img src="docs/screenshots/invoices.png" alt="청구서 목록" /> | <img src="docs/screenshots/invoice-detail.png" alt="청구서 상세" /> |
+| <img src="docs/screenshots/invoices.webp" alt="청구서 목록" /> | <img src="docs/screenshots/invoice-detail.webp" alt="청구서 상세" /> |
 
 <details>
 <summary>청구서 인쇄 · PDF 출력 화면</summary>
 
-<img src="docs/screenshots/invoice-print.png" alt="청구서 인쇄" width="900" />
+<img src="docs/screenshots/invoice-print.webp" alt="청구서 인쇄" width="900" />
 </details>
 
 ### 고객 공유 링크 — 로그인 없이 승인 · 서명
 | 견적 승인 (전자 동의 기록) | 계약 서명 |
 |---|---|
-| <img src="docs/screenshots/public-quote-full.png" alt="공개 견적서" /> | <img src="docs/screenshots/public-contract-full.png" alt="공개 계약서" /> |
+| <img src="docs/screenshots/public-quote-full.webp" alt="공개 견적서" /> | <img src="docs/screenshots/public-contract-full.webp" alt="공개 계약서" /> |
 
-고객이 수정을 요청하면 견적서에 바로 뜨고, 고쳐 저장하면 같은 링크에서 새 내용을 보게 됩니다.
+고객이 수정을 요청하면 견적서에 바로 뜨고, 고쳐 저장하면 같은 링크에서 **바뀐 품목 · 합계를 비교**해서 보게 됩니다.
 
-<img src="docs/screenshots/quote-change.png" alt="수정 요청" width="900" />
+<img src="docs/screenshots/quote-change.webp" alt="수정 요청" width="900" />
 
 ### 청구서 공유 · 입금 알림 — "입금했어요"를 누르면 확인 한 번으로 기록
 | 고객이 보는 청구서 | 확인하고 입금 기록 |
 |---|---|
-| <img src="docs/screenshots/public-invoice-full.png" alt="공개 청구서" /> | <img src="docs/screenshots/invoice-claim.png" alt="입금 알림 확인" /> |
+| <img src="docs/screenshots/public-invoice-full.webp" alt="공개 청구서" /> | <img src="docs/screenshots/invoice-claim.webp" alt="입금 알림 확인" /> |
+
+### 청구 취소 · 부분 환불 · 링크 비밀번호
+| 부분 환불 (받은 돈과 청구 금액이 함께 줄어듦) | 비밀번호가 걸린 공유 링크 |
+|---|---|
+| <img src="docs/screenshots/invoice-refund.webp" alt="부분 환불" /> | <img src="docs/screenshots/public-pin.webp" alt="공유 링크 비밀번호" /> |
 
 ### 정기 청구 · 목록 검색
 | 정기 청구 관리 · 세금계산서 미발행 필터 | 견적서 목록 (유효기간 · 만료) |
 |---|---|
-| <img src="docs/screenshots/invoices-recurring.png" alt="정기 청구" /> | <img src="docs/screenshots/quotes.png" alt="견적서 목록" /> |
+| <img src="docs/screenshots/invoices-recurring.webp" alt="정기 청구" /> | <img src="docs/screenshots/quotes.webp" alt="견적서 목록" /> |
 
 ### 거래처 이력 · 계약서 기본 조항
 | 거래처 상세 | 계약서 조항 편집 |
 |---|---|
-| <img src="docs/screenshots/client-detail.png" alt="거래처 상세" /> | <img src="docs/screenshots/settings-template.png" alt="계약서 조항 편집" /> |
+| <img src="docs/screenshots/client-detail.webp" alt="거래처 상세" /> | <img src="docs/screenshots/settings-template.webp" alt="계약서 조항 편집" /> |
 
 ### 거래처 · 설정과 요금제
 | 거래처 | 설정 · 요금제 |
 |---|---|
-| <img src="docs/screenshots/clients.png" alt="거래처" /> | <img src="docs/screenshots/settings.png" alt="설정과 요금제" /> |
+| <img src="docs/screenshots/clients.webp" alt="거래처" /> | <img src="docs/screenshots/settings.webp" alt="설정과 요금제" /> |
 
 <details>
 <summary>로그인 · 가입 화면</summary>
 
-<img src="docs/screenshots/signup.png" alt="가입 화면" width="900" />
+<img src="docs/screenshots/signup.webp" alt="가입 화면" width="900" />
 </details>
 
 ## 디자인
 
+**글래스모피즘** — 은은한 색 번짐 바탕 위에 반투명 유리 패널을 올려, 숫자가 많은 업무 화면도 가볍게 보이게 했습니다.
+
+| 요소 | 처리 |
+|---|---|
+| 바탕 | 화면에 고정된 블루 · 바이올렛 · 시안 · 피치 색 번짐 — 유리 뒤로 비쳐 보이는 색 |
+| 유리 패널 | 흰색 50~78% 투명도 + `backdrop-filter: blur(22px) saturate(170%)`, 밝은 테두리와 위쪽 빛 반사(inset) |
+| 사이드바 · 로그인 왼쪽 | 짙은 남색 유리 — 내비게이션과 콘텐츠를 또렷하게 나눔 |
+| 강조 | 블루 → 바이올렛 그라디언트(주요 버튼 · 받을 금액 카드 · 선택된 메뉴), 은은한 빛 번짐 그림자 |
+| 문서 | 견적서 · 계약서 · 청구서는 86% 불투명 유리로 읽기 쉽게, **인쇄 · PDF는 흰 바탕 그대로** |
+
 | 색 | 값 | 쓰는 곳 |
 |---|---|---|
-| ![](https://img.shields.io/badge/-%20%20%20%20%20-0a1f52) 네이비 | `#0a1f52` | 사이드바, 문서 머리 선 |
-| ![](https://img.shields.io/badge/-%20%20%20%20%20-1544b8) 블루 | `#1544b8` | 주요 버튼, 강조 카드, 선택 상태 |
-| ![](https://img.shields.io/badge/-%20%20%20%20%20-f6f8fc) 화이트 | `#ffffff` / `#f6f8fc` | 카드 / 바탕 |
-| ![](https://img.shields.io/badge/-%20%20%20%20%20-d4a63a) 골드 | `#d4a63a` | PRO 배지·업그레이드 버튼, 문서 합계 강조선 — **아껴서** |
+| ![](https://img.shields.io/badge/-%20%20%20%20%20-0b1640) 네이비 | `#0b1640` | 사이드바 유리, 문서 머리 선 |
+| ![](https://img.shields.io/badge/-%20%20%20%20%20-3b6ff0) 블루 → ![](https://img.shields.io/badge/-%20%20%20%20%20-6a5cff) 바이올렛 | `#3b6ff0 → #6a5cff` | 주요 버튼, 강조 카드, 선택 상태 |
+| ![](https://img.shields.io/badge/-%20%20%20%20%20-eef1fa) 유리 | `rgba(255,255,255,.5)` / `#eef1fa` | 카드 / 바탕 |
+| ![](https://img.shields.io/badge/-%20%20%20%20%20-d4a63a) 골드 | `#d4a63a` | PRO 배지 · 업그레이드 · 서명 칸 · 문서 합계 강조선 — **아껴서** |
 
-글꼴은 Pretendard, 숫자는 고정폭(tabular)으로 금액 열이 흔들리지 않게 맞췄습니다. 토큰은 [`frontend/src/index.css`](frontend/src/index.css) 맨 위에 있습니다.
+- **접근성 · 호환**: OS의 *투명도 줄이기*를 켜거나 `backdrop-filter`를 지원하지 않는 브라우저에서는 불투명 패널로, *동작 줄이기*를 켜면 등장 애니메이션 없이 표시됩니다.
+- 모달은 `body` 바로 아래에 띄워(포털) 유리 카드 안에서 열어도 화면 전체를 덮습니다.
+- 글꼴은 Pretendard, 숫자는 고정폭(tabular)으로 금액 열이 흔들리지 않게 맞췄습니다. 토큰은 [`frontend/src/index.css`](frontend/src/index.css) 맨 위에 있습니다.
 
 ## 빠르게 실행하기
 
@@ -181,7 +198,7 @@ frontend/
   src/
     pages/           화면별 컴포넌트
     components/      레이아웃 · 배지 · 모달 등 공용 UI
-    index.css        색 토큰과 전체 스타일 (인쇄용 스타일 포함)
+    index.css        색 · 유리 토큰과 전체 스타일 (글래스모피즘, 인쇄용 흰 바탕 포함)
 docs/screenshots/    README 이미지
 ```
 
