@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="frontend/public/favicon.svg" width="72" alt="랜서노트 로고" />
+<img src="frontend/public/logo.webp" width="128" alt="Lancer Note 로고 — 엽전을 문 금두꺼비 금화" />
 
-# 랜서노트 · freelancer_invoice
+# Lancer Note · 랜서노트
 
 **1인 프리랜서를 위한 견적서 · 계약서 · 입금 관리**
 
@@ -130,6 +130,7 @@
 | 사이드바 · 로그인 왼쪽 | 짙은 남색 유리 — 내비게이션과 콘텐츠를 또렷하게 나눔 |
 | 강조 | 블루 → 바이올렛 그라디언트(주요 버튼 · 받을 금액 카드 · 선택된 메뉴), 은은한 빛 번짐 그림자 |
 | 문서 | 견적서 · 계약서 · 청구서는 86% 불투명 유리로 읽기 쉽게, **인쇄 · PDF는 흰 바탕 그대로** |
+| 로고 | 엽전을 문 금두꺼비 금화 — 사이드바 · 로그인 · 공유 페이지 · 파비콘. 원본(1024px, 투명 배경)은 [`docs/brand/`](docs/brand/) |
 
 | 색 | 값 | 쓰는 곳 |
 |---|---|---|

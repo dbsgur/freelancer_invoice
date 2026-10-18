@@ -107,10 +107,22 @@ h3 { font-size: 15px; }
 }
 .brand { display: flex; align-items: center; gap: 10px; padding: 4px 10px 24px; color: var(--white); font-weight: 800; font-size: 18px; letter-spacing: -0.02em; }
 .brand-mark {
-  width: 30px; height: 30px; border-radius: 10px; background: var(--brand-grad); position: relative; flex: none;
-  box-shadow: 0 6px 16px -4px rgba(91, 108, 255, 0.7), 0 1px 0 rgba(255, 255, 255, 0.35) inset;
+  width: 36px; height: 36px; flex: none;
+  background: url('/logo.webp') center / contain no-repeat;
+  filter: drop-shadow(0 4px 10px rgba(212, 166, 58, 0.35));
 }
-.brand-mark::after { content: ''; position: absolute; right: 6px; bottom: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--gold-500); box-shadow: 0 0 8px rgba(212, 166, 58, 0.9); }
+/* 브랜드 글자: 금화에 새긴 듯한 로마체 대문자 + 금박 그라디언트 */
+.brand-name {
+  font-family: 'Cinzel', 'Trajan Pro', 'Times New Roman', serif; font-weight: 700; font-size: 19px;
+  letter-spacing: 0.07em; line-height: 1; white-space: nowrap;
+  background: linear-gradient(180deg, #fff6d2 0%, #f6d77e 42%, #d9a640 70%, #f3cf74 100%);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 1px 0 rgba(60, 36, 4, 0.55)) drop-shadow(0 0 10px rgba(240, 196, 92, 0.28));
+}
+.public-bar .brand-name {
+  background-image: linear-gradient(180deg, #c99634 0%, #9a6a14 55%, #6e4806 100%);
+  filter: drop-shadow(0 1px 0 rgba(255, 255, 255, 0.8));
+}
 .nav-link {
   display: flex; align-items: center; gap: 11px; padding: 10px 12px; border-radius: 12px;
   color: #c3cdef; font-weight: 500; border: 1px solid transparent;

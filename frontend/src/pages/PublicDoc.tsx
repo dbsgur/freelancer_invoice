@@ -81,9 +81,9 @@ function Shell({ provider, children }: { provider?: Provider; children: ReactNod
         {provider ? (
           <div>
             <div className="public-provider">{provider.name}</div>
-            <div className="public-from">랜서노트로 보낸 문서</div>
+            <div className="public-from">Lancer Note로 보낸 문서</div>
           </div>
-        ) : <><span className="brand-mark" /> <strong>랜서노트</strong></>}
+        ) : <><span className="brand-mark" /> <span className="brand-name">Lancer Note</span></>}
         <span className="spacer" />
         <button className="btn btn-ghost btn-sm" onClick={() => window.print()}>PDF 저장·인쇄</button>
       </div>

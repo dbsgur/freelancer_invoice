@@ -67,7 +67,7 @@ function AuthLayout({ children }: { children: ReactNode }) {
     <div className="auth">
       <div className="auth-side">
         <div className="brand" style={{ padding: 0 }}>
-          <span className="brand-mark" /> 랜서노트
+          <span className="brand-mark" /> <span className="brand-name">Lancer Note</span>
         </div>
         <div>
           <h1>
