@@ -27,8 +27,9 @@
 
 ```
 견적서 작성 ──▶ 계약서 생성 (표준 조항 자동 채움) ──▶ 서명 완료 · 잠금
+ (부가세 / 3.3%)
      │
-     └──────▶ 청구서 생성 ──▶ 입금 기록 (분할 가능) ──▶ 미입금 / 부분 입금 / 연체 / 완료
+     └──────▶ 청구서 생성 (착수금·잔금 분할) ──▶ 입금 기록 ──▶ 미입금 / 부분 입금 / 연체 / 완료
 ```
 
 ## 주요 기능
@@ -36,11 +37,12 @@
 | | 기능 | 설명 |
 |---|---|---|
 | 📊 | **대시보드** | 미수금 · 연체 · 이번 달 입금 · 진행 중 견적, 최근 6개월 입금 그래프 |
-| 🧾 | **견적서** | 품목 × 수량 × 단가 → 공급가액·부가세(10%)·합계 자동 계산, `Q-2026-0001` 연도별 번호, 복제, PDF 저장 |
-| ✍️ | **계약서** | 견적서에서 한 번에 생성 — 업무 범위·금액·대금 지급·검수·저작권·해지 조항 자동 작성, 서명 완료 시 잠금 |
-| 💰 | **청구·입금** | 분할 입금 기록, 상태 자동 판정(연체 포함), 초과 입금 방지, 입금 안내 문자 복사 |
+| 🧾 | **견적서** | 품목 × 수량 × 단가 → 합계 자동 계산. 세금은 **부가세 10% / 원천징수 3.3% / 없음** 중 선택, `Q-2026-0001` 연도별 번호, 복제, PDF 저장 |
+| ✍️ | **계약서** | 견적서에서 한 번에 생성 — 업무 범위·금액(원천징수 문구 포함)·대금 지급·검수·저작권·해지 조항 자동 작성, 서명하면 수정·삭제 잠금 |
+| ✂️ | **분할 청구** | 착수금 50 · 잔금 50 같은 프리셋, 원 단위 절사 차액은 마지막 회차로, 이미 청구한 금액은 빼고 남은 금액만 — 이중 청구 없음 |
+| 💰 | **청구·입금** | 청구서 PDF, 나눠 받은 입금 기록, 상태 자동 판정(연체 포함, 한국 시간 기준), 초과·미래 입금 방지, 입금 안내 문자 복사 |
 | 👥 | **거래처** | 담당자·회사·연락처·메모, 문서가 연결된 거래처는 삭제 보호 |
-| ⭐ | **요금제** | 무료(거래처 3곳) / <b>프로</b>(무제한, 월 9,900원) |
+| ⭐ | **요금제** | 무료(거래처 3곳, 2회 분할) / <b>프로</b>(거래처 무제한, 최대 12회 분할, 월 9,900원) |
 
 ## 화면
 
@@ -49,6 +51,9 @@
 |---|---|
 | <img src="docs/screenshots/quote-edit.png" alt="견적서 작성" /> | <img src="docs/screenshots/quote-full.png" alt="견적서 출력" /> |
 
+### 분할 청구 — 착수금·잔금을 한 번에
+<img src="docs/screenshots/split-modal.png" alt="분할 청구" width="900" />
+
 ### 계약서 — 견적 내용으로 조항이 채워집니다
 <img src="docs/screenshots/contract.png" alt="계약서" width="900" />
 
@@ -56,6 +61,12 @@
 | 청구서 목록 | 입금 기록 · 안내 문자 |
 |---|---|
 | <img src="docs/screenshots/invoices.png" alt="청구서 목록" /> | <img src="docs/screenshots/invoice-detail.png" alt="청구서 상세" /> |
+
+<details>
+<summary>청구서 인쇄 · PDF 출력 화면</summary>
+
+<img src="docs/screenshots/invoice-print.png" alt="청구서 인쇄" width="900" />
+</details>
 
 ### 거래처 · 설정과 요금제
 | 거래처 | 설정 · 요금제 |
@@ -87,7 +98,7 @@
 # 1) 백엔드 — http://localhost:8000 (API 문서: /docs)
 cd backend
 python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
-.venv/bin/uvicorn app.main:app --reload --port 8000
+APP_ENV=development .venv/bin/uvicorn app.main:app --reload --port 8000
 
 # 2) 프론트엔드 — http://localhost:5173 (/api 는 8000으로 프록시)
 cd frontend
@@ -104,10 +115,12 @@ cd backend && .venv/bin/python -m pytest -q
 
 | 이름 | 기본값 | 설명 |
 | --- | --- | --- |
+| `APP_ENV` | `production` | 개발할 때만 `development`. 그 외에는 `SECRET_KEY`가 없으면 서버가 시작되지 않음 |
 | `DATABASE_URL` | `sqlite:///./lancer.db` | SQLAlchemy URL (운영은 PostgreSQL 권장) |
-| `SECRET_KEY` | 개발용 값 | JWT 서명 키 — **운영에서 반드시 교체** |
+| `SECRET_KEY` | (개발 모드 전용 값) | JWT 서명 키, 32자 이상 — **운영에서 필수** |
 | `CORS_ORIGINS` | `http://localhost:5173` | 쉼표로 구분 |
 | `FREE_CLIENT_LIMIT` | `3` | 무료 플랜 거래처 수 |
+| `APP_TZ` | `Asia/Seoul` | 연체·이번 달·발행일 기준 시간대 |
 
 ## 구조
 
@@ -116,9 +129,12 @@ backend/
   app/
     models.py        User · Client · Quote(+Item) · Contract · Invoice(+Payment)
     routers/         auth · clients · quotes · contracts · invoices · dashboard · billing
+    tax.py           부가세·원천징수 정수 계산 (frontend/src/tax.ts 와 같은 규칙)
+    transitions.py   문서 상태 전이 표 (승인·서명은 되돌릴 수 없음)
+    migrate.py       시작 시 멱등 마이그레이션 (Alembic 도입 전까지)
     numbering.py     사용자·연도별 문서 번호 (삭제해도 중복 없음)
     security.py      PBKDF2 비밀번호 해시, JWT
-  tests/             전체 흐름 · 사용자 간 데이터 격리 · 요금제 한도
+  tests/             흐름 · 데이터 격리 · 요금제 · 버그 회귀 테스트 (31개)
 frontend/
   src/
     pages/           화면별 컴포넌트
@@ -135,7 +151,8 @@ docs/screenshots/    README 이미지
 | `GET·PUT` | `/api/auth/me` | 내 사업자 정보 |
 | `CRUD` | `/api/clients` | 거래처 |
 | `CRUD` | `/api/quotes` | 견적서 (+ `/status`, `/duplicate`) |
-| `POST` | `/api/quotes/{id}/contract` · `/invoice` | 견적서 → 계약서 · 청구서 |
+| `POST` | `/api/quotes/{id}/contract` | 견적서 → 계약서 |
+| `POST` | `/api/quotes/{id}/invoice` | 견적서 → 청구서 (선택: `splits` 분할) |
 | `CRUD` | `/api/contracts` | 계약서 (+ `/status`) |
 | `CRUD` | `/api/invoices` | 청구서 |
 | `POST·DELETE` | `/api/invoices/{id}/payments` | 입금 기록 |
