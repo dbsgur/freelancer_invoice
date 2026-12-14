@@ -33,3 +33,12 @@ def get_owned(db: Session, model: type[T], obj_id: int, user: User) -> T:
     if obj is None or getattr(obj, "user_id", None) != user.id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "찾을 수 없습니다.")
     return obj
+
+
+def require_pro(user: CurrentUser) -> User:
+    if user.plan != "pro":
+        raise HTTPException(status.HTTP_402_PAYMENT_REQUIRED, "프로 플랜 전용 기능입니다.")
+    return user
+
+
+ProUser = Annotated[User, Depends(require_pro)]

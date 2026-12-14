@@ -6,13 +6,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from .config import CORS_ORIGINS
 from . import migrate
 from .db import Base, engine
-from .routers import auth, billing, clients, contracts, dashboard, invoices, quotes
+from .routers import auth, billing, clients, contracts, dashboard, invoices, presets, quotes, reports, sharing
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     # 새 테이블 생성 + 기존 DB에 필요한 변경 적용 (Alembic 도입 전까지)
-    migrate.run(engine)
+    migrate.run(engine, Base.metadata)
     Base.metadata.create_all(engine)
     yield
 
@@ -26,7 +26,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-for r in (auth, billing, clients, quotes, contracts, invoices, dashboard):
+for r in (auth, billing, clients, quotes, contracts, invoices, dashboard, presets, reports, sharing):
     app.include_router(r.router)
 
 

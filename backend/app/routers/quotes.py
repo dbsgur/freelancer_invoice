@@ -6,6 +6,7 @@ from sqlalchemy.orm import selectinload
 
 from .. import transitions
 from ..config import FREE_SPLIT_LIMIT, today
+from ..contract_template import DEFAULT_TEMPLATE, render
 from ..deps import DB, CurrentUser, get_owned
 from ..models import Client, Contract, Invoice, Quote, QuoteItem, User
 from ..numbering import next_number
@@ -63,6 +64,7 @@ def update_quote(quote_id: int, body: QuoteIn, user: CurrentUser, db: DB):
         raise HTTPException(status.HTTP_409_CONFLICT, "승인된 견적서는 수정할 수 없습니다. 복제해서 새로 만드세요.")
     get_owned(db, Client, body.client_id, user)
     _apply(quote, body)
+    quote.change_request = quote.change_requested_by = quote.change_requested_at = None  # 요청 반영됨
     db.commit()
     return quote
 
@@ -120,35 +122,18 @@ def _amount_clause(quote: Quote) -> str:
 
 
 def contract_template(user: User, quote: Quote) -> str:
-    lines = "\n".join(
-        f"  - {i.description}: {i.quantity} × {i.unit_price:,}원" for i in quote.items
-    )
-    provider = user.business_name or user.name
-    client = quote.client.company or quote.client.name
-    return f"""제1조 (목적)
-본 계약은 의뢰인 {client}(이하 "갑")이 수급인 {provider}(이하 "을")에게 아래 업무를 위탁하고, 을이 이를 수행함에 있어 필요한 사항을 정한다.
-
-제2조 (업무 범위)
-{lines}
-
-제3조 (계약 금액)
-{_amount_clause(quote)}
-
-제4조 (대금 지급)
-갑은 을이 발행한 청구서의 지급 기한 내에 을의 계좌({user.bank_account or "별도 안내"})로 대금을 지급한다.
-
-제5조 (검수 및 수정)
-갑은 결과물 수령 후 7일 이내에 검수하며, 범위 내 수정은 2회까지 무상으로 한다.
-
-제6조 (저작권)
-결과물의 저작재산권은 대금 완납 시 갑에게 이전된다. 을은 포트폴리오 용도로 결과물을 사용할 수 있다.
-
-제7조 (계약 해지)
-일방이 본 계약을 위반하고 시정 요구 후 7일 이내에 시정하지 않으면 상대방은 계약을 해지할 수 있으며, 해지 시점까지 수행한 업무에 대한 대금은 정산한다.
-
-제8조 (기타)
-본 계약에 정하지 않은 사항은 상호 협의하여 정한다.
-"""
+    """기본 조항(또는 프로 사용자가 편집한 조항)에 견적 내용을 채운다."""
+    template = (user.contract_template if user.plan == "pro" and user.contract_template else DEFAULT_TEMPLATE)
+    return render(template, {
+        "의뢰인": quote.client.company or quote.client.name,
+        "수급인": user.business_name or user.name,
+        "업무범위": "\n".join(f"  - {i.description}: {i.quantity} × {i.unit_price:,}원" for i in quote.items),
+        "계약금액": _amount_clause(quote),
+        "입금계좌": user.bank_account or "별도 안내",
+        "계약일": f"{today().year}년 {today().month}월 {today().day}일",
+        "수급인사업자번호": user.business_number or "없음",
+        "의뢰인연락처": " / ".join(x for x in (quote.client.phone, quote.client.email) if x) or "별도 안내",
+    })
 
 
 @router.post("/{quote_id}/contract", response_model=ContractOut, status_code=201)
@@ -217,6 +202,7 @@ def to_invoice(quote_id: int, user: CurrentUser, db: DB, body: ToInvoiceIn | Non
             number=next_number(db, Invoice, user.id, "INV", d),
             title=title if splits else quote.title,
             amount=amount,
+            tax_mode=quote.tax_mode,
             issue_date=d,
             due_date=d + timedelta(days=days),
         )

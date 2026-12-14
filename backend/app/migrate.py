@@ -3,7 +3,7 @@
 정식 마이그레이션 도구(Alembic)를 도입하기 전까지, 이미 만들어진 DB가
 새 코드에서 깨지지 않도록 필요한 변경만 적용한다.
 """
-from sqlalchemy import Engine, inspect, text
+from sqlalchemy import Engine, MetaData, inspect, text
 
 
 def _columns(insp, table: str) -> set[str]:
@@ -31,7 +31,7 @@ def _renumber_duplicates(conn, table: str) -> int:
     return fixed
 
 
-def run(engine: Engine) -> list[str]:
+def run(engine: Engine, metadata: MetaData | None = None) -> list[str]:
     applied: list[str] = []
     with engine.begin() as conn:
         insp = inspect(conn)
@@ -48,7 +48,29 @@ def run(engine: Engine) -> list[str]:
             conn.execute(text("ALTER TABLE quotes DROP COLUMN apply_vat"))  # SQLite 3.35+
             applied.append("drop quotes.apply_vat")
 
-        # 2) 문서 번호 유니크 (기존 DB엔 테이블 제약이 없으므로 인덱스로)
+        # 2) 모델에는 있는데 기존 테이블에 없는 컬럼을 nullable로 추가 (새 테이블은 create_all이 만든다)
+        if metadata is not None:
+            for table in metadata.sorted_tables:
+                existing = _columns(insp, table.name)
+                if not existing:
+                    continue
+                for col in table.columns:
+                    if col.name not in existing:
+                        ddl_type = col.type.compile(dialect=conn.dialect)
+                        conn.execute(text(f"ALTER TABLE {table.name} ADD COLUMN {col.name} {ddl_type}"))
+                        applied.append(f"{table.name}.{col.name}")
+
+        # 2-1) 세금 방식이 생기기 전 청구서: 견적서에서 만든 것은 견적서의 방식을 따른다 (멱등)
+        inv_cols = _columns(inspect(conn), "invoices")
+        if "tax_mode" in inv_cols and "quote_id" in inv_cols and _columns(inspect(conn), "quotes"):
+            n = conn.execute(text(
+                "UPDATE invoices SET tax_mode = (SELECT q.tax_mode FROM quotes q WHERE q.id = invoices.quote_id) "
+                "WHERE tax_mode IS NULL AND quote_id IS NOT NULL"
+            )).rowcount
+            if n:
+                applied.append(f"backfill invoices.tax_mode x{n}")
+
+        # 3) 문서 번호 유니크 (기존 DB엔 테이블 제약이 없으므로 인덱스로)
         for table in ("quotes", "invoices"):
             if insp.has_table(table):
                 if n := _renumber_duplicates(conn, table):
@@ -57,7 +79,14 @@ def run(engine: Engine) -> list[str]:
                     f"CREATE UNIQUE INDEX IF NOT EXISTS uq_{table}_user_number ON {table} (user_id, number)"
                 ))
 
-        # 3) 금액 컬럼 BIGINT — SQLite INTEGER는 이미 64비트라 PostgreSQL에서만 필요
+        # 공유 토큰 유니크 (SQLite는 ADD COLUMN에 UNIQUE를 못 붙이므로 인덱스로)
+        for table in ("quotes", "contracts"):
+            if "share_token" in _columns(inspect(conn), table):
+                conn.execute(text(
+                    f"CREATE UNIQUE INDEX IF NOT EXISTS uq_{table}_share_token ON {table} (share_token)"
+                ))
+
+        # 4) 금액 컬럼 BIGINT — SQLite INTEGER는 이미 64비트라 PostgreSQL에서만 필요
         if dialect == "postgresql":
             for table, col in (("quote_items", "unit_price"), ("contracts", "amount"),
                                ("invoices", "amount"), ("payments", "amount")):

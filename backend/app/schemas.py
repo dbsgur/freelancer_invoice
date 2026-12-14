@@ -1,7 +1,7 @@
-from datetime import date
+from datetime import date, datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
 from .config import MAX_AMOUNT
 
@@ -60,6 +60,7 @@ class ClientIn(BaseModel):
     company: str = ""
     email: str = ""
     phone: str = ""
+    business_number: str | None = ""
     memo: str = ""
 
 
@@ -71,6 +72,7 @@ class ClientBrief(ORM):
     id: int
     name: str
     company: str
+    business_number: str | None = None
 
 
 # --- quotes ---
@@ -124,6 +126,15 @@ class QuoteOut(ORM):
     total: int
     invoiced_amount: int = 0
     invoice_count: int = 0
+    share_token: str | None = None
+    accepted_by: str | None = None
+    accepted_at: datetime | None = None
+    accepted_ip: str | None = None
+    accepted_version: str | None = None
+    change_request: str | None = None
+    change_requested_by: str | None = None
+    change_requested_at: datetime | None = None
+    version: str = ""
 
 
 class StatusIn(BaseModel):
@@ -160,6 +171,13 @@ class ContractOut(ORM):
     end_date: date | None
     status: str
     signed_at: date | None
+    share_token: str | None = None
+    signed_by: str | None = None
+    signed_at_time: datetime | None = None
+    signer_ip: str | None = None
+    signed_version: str | None = None
+    shared_at: datetime | None = None
+    version: str = ""
 
 
 # --- invoices / payments ---
@@ -172,6 +190,7 @@ class InvoiceIn(BaseModel):
     issue_date: date
     due_date: date
     memo: str = ""
+    tax_mode: Literal["vat", "withholding", "none"] | None = "vat"
 
     @model_validator(mode="after")
     def _dates(self):
@@ -205,6 +224,8 @@ class InvoiceOut(ORM):
     paid_amount: int
     balance: int
     payments: list[PaymentOut]
+    tax_mode: str | None = None
+    reminded_at: datetime | None = None
 
 
 class InvoiceSplit(BaseModel):
@@ -239,3 +260,138 @@ class DashboardOut(BaseModel):
     open_quotes_amount: int
     monthly: list[MonthlyPoint]
     upcoming: list[InvoiceOut]
+
+
+# --- presets (자주 쓰는 품목) ---
+class PresetIn(BaseModel):
+    description: str = Field(min_length=1, max_length=300)
+    unit_price: Amount = 0
+
+
+class PresetOut(ORM, PresetIn):
+    id: int
+
+
+# --- client summary ---
+class ClientSummaryOut(BaseModel):
+    client: ClientOut
+    quotes: list[QuoteOut]
+    contracts: list[ContractOut]
+    invoices: list[InvoiceOut]
+    invoiced: int
+    received: int
+    outstanding: int
+    avg_days_to_pay: float | None  # 청구서 발행일 → 완납일 평균
+    avg_days_late: float | None  # 지급 기한 → 완납일 평균 (음수면 일찍 냄)
+
+
+# --- reminders ---
+class ReminderOut(BaseModel):
+    invoice: InvoiceOut
+    kind: Literal["overdue", "due_today", "due_soon"]
+    days: int  # overdue: 지난 일수, due_soon: 남은 일수
+    email: str
+    subject: str
+    body: str
+
+
+# --- contract template ---
+class ContractTemplateIn(BaseModel):
+    template: str = Field(min_length=1, max_length=20_000)
+
+
+class ContractTemplateOut(BaseModel):
+    template: str
+    is_custom: bool  # 실제로 적용 중인지 (프로 + 저장된 조항)
+    has_saved: bool  # 저장된 조항이 있는지 (프로 해지로 적용 안 될 수 있음)
+    default: str
+    placeholders: dict[str, str]
+
+
+# --- public share ---
+class Provider(BaseModel):
+    name: str
+    business_number: str
+    phone: str
+    email: str
+    bank_account: str
+
+
+class PublicQuoteOut(BaseModel):
+    number: str
+    client: ClientBrief
+    title: str
+    issue_date: date
+    valid_until: date | None
+    tax_mode: str
+    notes: str
+    status: str
+    items: list[QuoteItemIn]
+    subtotal: int
+    vat: int
+    withholding: int
+    total: int
+    accepted_by: str | None
+    accepted_at: datetime | None
+    accepted_ip: str | None  # 공개 응답에서는 일부를 가린다
+    accepted_version: str | None
+    change_requested_at: datetime | None
+    version: str
+    provider: Provider
+
+
+class PublicContractOut(BaseModel):
+    client: ClientBrief
+    title: str
+    body: str
+    amount: int
+    start_date: date | None
+    end_date: date | None
+    status: str
+    signed_at: date | None
+    signed_by: str | None
+    signed_at_time: datetime | None
+    signer_ip: str | None
+    signed_version: str | None
+    shared_at: datetime | None
+    version: str
+    provider: Provider
+
+
+class SignIn(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    agree: Literal[True]  # 동의 체크 필수
+    version: str = Field(min_length=1, max_length=64)  # 고객이 본 문서 버전
+
+    @field_validator("name")
+    @classmethod
+    def _strip(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("이름을 입력해 주세요.")
+        return v
+
+
+class ChangeRequestIn(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    message: str = Field(min_length=1, max_length=2000)
+
+    @field_validator("name", "message")
+    @classmethod
+    def _strip(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("내용을 입력해 주세요.")
+        return v
+
+
+class Activity(BaseModel):
+    kind: Literal["quote_accepted", "contract_signed", "change_requested"]
+    at: datetime
+    by: str
+    title: str
+    client: ClientBrief
+    quote_id: int | None = None
+    contract_id: int | None = None
+    invoice_id: int | None = None  # 이미 만든 다음 단계 문서가 있으면 "보기"로
+    message: str | None = None

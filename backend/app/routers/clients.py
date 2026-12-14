@@ -4,7 +4,9 @@ from sqlalchemy import func, select
 from ..config import FREE_CLIENT_LIMIT
 from ..deps import DB, CurrentUser, get_owned
 from ..models import Client, Contract, Invoice, Quote
-from ..schemas import ClientIn, ClientOut
+from sqlalchemy.orm import selectinload
+
+from ..schemas import ClientIn, ClientOut, ClientSummaryOut
 
 router = APIRouter(prefix="/api/clients", tags=["clients"])
 
@@ -54,3 +56,26 @@ def delete_client(client_id: int, user: CurrentUser, db: DB):
         raise HTTPException(status.HTTP_409_CONFLICT, "견적서·계약서·청구서가 있는 거래처는 삭제할 수 없습니다.")
     db.delete(client)
     db.commit()
+
+
+@router.get("/{client_id}/summary", response_model=ClientSummaryOut)
+def client_summary(client_id: int, user: CurrentUser, db: DB):
+    client = get_owned(db, Client, client_id, user)
+    quotes = db.scalars(select(Quote).where(Quote.client_id == client.id)
+                        .options(selectinload(Quote.items), selectinload(Quote.invoices))
+                        .order_by(Quote.issue_date.desc())).all()
+    contracts = db.scalars(select(Contract).where(Contract.client_id == client.id).order_by(Contract.id.desc())).all()
+    invoices = db.scalars(select(Invoice).where(Invoice.client_id == client.id)
+                          .options(selectinload(Invoice.payments)).order_by(Invoice.issue_date.desc())).all()
+    # 완납된 청구서만: 발행일 → 마지막 입금일
+    paid = [(i, max(p.paid_at for p in i.payments)) for i in invoices if i.status == "paid" and i.payments]
+    days = [(done - i.issue_date).days for i, done in paid]
+    late = [(done - i.due_date).days for i, done in paid]
+    return ClientSummaryOut(
+        client=client, quotes=quotes, contracts=contracts, invoices=invoices,
+        invoiced=sum(i.amount for i in invoices),
+        received=sum(i.paid_amount for i in invoices),
+        outstanding=sum(i.balance for i in invoices),
+        avg_days_to_pay=round(sum(days) / len(days), 1) if days else None,
+        avg_days_late=round(sum(late) / len(late), 1) if late else None,
+    )

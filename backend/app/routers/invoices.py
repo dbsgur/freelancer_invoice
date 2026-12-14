@@ -97,3 +97,14 @@ def delete_payment(invoice_id: int, payment_id: int, user: CurrentUser, db: DB):
     db.commit()
     db.refresh(invoice)
     return invoice
+
+
+@router.post("/{invoice_id}/reminded", response_model=InvoiceOut)
+def mark_reminded(invoice_id: int, user: CurrentUser, db: DB):
+    """입금 안내를 보냈다고 기록 (메일 앱·문구 복사 버튼에서 호출)."""
+    from datetime import datetime, timezone
+
+    invoice = get_owned(db, Invoice, invoice_id, user)
+    invoice.reminded_at = datetime.now(timezone.utc)
+    db.commit()
+    return invoice
