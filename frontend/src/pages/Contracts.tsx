@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { get, post } from '../api'
-import { ContractBadge, Empty, ErrorBox, Loading, Modal, PageHead } from '../components/ui'
+import { ContractBadge, Empty, ErrorBox, Loading, Modal, PageHead, useBusy } from '../components/ui'
 import { clientLabel, fmtDate, won } from '../format'
 import type { Client, Contract } from '../types'
 import { useLoad } from '../useLoad'
@@ -49,15 +49,11 @@ function NewContract({ onClose, onCreated }: { onClose: () => void; onCreated: (
   const [clientId, setClientId] = useState<number | ''>('')
   const [title, setTitle] = useState('')
   const [amount, setAmount] = useState(0)
-  const [err, setErr] = useState<string | null>(null)
+  const { busy, err, run } = useBusy()
 
-  const submit = async (e: FormEvent) => {
+  const submit = (e: FormEvent) => {
     e.preventDefault()
-    try {
-      onCreated(await post<Contract>('/contracts', { client_id: clientId || clients?.[0]?.id, title, amount, body: '' }))
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : '실패')
-    }
+    run(async () => onCreated(await post<Contract>('/contracts', { client_id: clientId || clients?.[0]?.id, title, amount, body: '' })))
   }
 
   return (
@@ -74,7 +70,7 @@ function NewContract({ onClose, onCreated }: { onClose: () => void; onCreated: (
         <div className="field"><label>계약 금액 (원)</label><input className="input" type="number" min={0} value={amount} onChange={(e) => setAmount(Number(e.target.value))} /></div>
         <div className="modal-actions">
           <button type="button" className="btn btn-ghost" onClick={onClose}>취소</button>
-          <button className="btn btn-primary" disabled={!clients?.length}>만들기</button>
+          <button className="btn btn-primary" disabled={!clients?.length || busy}>만들기</button>
         </div>
       </form>
     </Modal>

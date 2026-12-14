@@ -21,14 +21,19 @@ export type Quote = {
   title: string
   issue_date: string
   valid_until: string | null
-  apply_vat: boolean
+  tax_mode: TaxMode
   notes: string
   status: QuoteStatus
   items: QuoteItem[]
   subtotal: number
   vat: number
+  withholding: number
   total: number
+  invoiced_amount: number
+  invoice_count: number
 }
+
+export type TaxMode = 'vat' | 'withholding' | 'none'
 
 export type ContractStatus = 'draft' | 'sent' | 'signed' | 'cancelled'
 export type Contract = {
@@ -74,4 +79,4 @@ export type Dashboard = {
   upcoming: Invoice[]
 }
 
-export type Plan = { id: 'free' | 'pro'; name: string; price_monthly: number; features: string[] }
+export type Plan = { id: 'free' | 'pro'; name: string; price_monthly: number; client_limit: number | null; features: string[] }

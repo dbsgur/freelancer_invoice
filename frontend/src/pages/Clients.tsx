@@ -2,8 +2,8 @@ import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { del, get, post, put } from '../api'
 import { useAuth } from '../auth'
-import { Empty, ErrorBox, Loading, Modal, PageHead } from '../components/ui'
-import type { Client } from '../types'
+import { Empty, ErrorBox, Loading, Modal, PageHead, useBusy } from '../components/ui'
+import type { Client, Plan } from '../types'
 import { useLoad } from '../useLoad'
 
 const blank = { name: '', company: '', email: '', phone: '', memo: '' }
@@ -12,14 +12,17 @@ export default function Clients() {
   const { user } = useAuth()
   const { data, error, loading, reload } = useLoad(() => get<Client[]>('/clients'))
   const [editing, setEditing] = useState<Partial<Client> | null>(null)
+  const { data: plans } = useLoad(() => get<Plan[]>('/billing/plans'))
+  const freeLimit = plans?.find((p) => p.id === 'free')?.client_limit
   const [formErr, setFormErr] = useState<string | null>(null)
   const [limitHit, setLimitHit] = useState<string | null>(null)
+  const { busy, run } = useBusy()
 
-  const save = async (e: FormEvent) => {
+  const save = (e: FormEvent) => {
     e.preventDefault()
     if (!editing) return
     setFormErr(null)
-    try {
+    run(async () => { try {
       const body = { ...blank, ...editing }
       if (editing.id) await put(`/clients/${editing.id}`, body)
       else await post('/clients', body)
@@ -31,7 +34,7 @@ export default function Clients() {
         setEditing(null)
         setLimitHit(msg)
       } else setFormErr(msg)
-    }
+    } })
   }
 
   const remove = async (c: Client) => {
@@ -87,8 +90,8 @@ export default function Clients() {
           </div>
         )}
       </div>
-      {user?.plan === 'free' && data && (
-        <p className="muted small">무료 플랜: 거래처 {data.length}/3곳 사용 중</p>
+      {user?.plan === 'free' && data && freeLimit != null && (
+        <p className="muted small">무료 플랜: 거래처 {data.length}/{freeLimit}곳 사용 중</p>
       )}
 
       {editing && (
@@ -104,7 +107,7 @@ export default function Clients() {
             </div>
             <div className="modal-actions">
               <button type="button" className="btn btn-ghost" onClick={() => setEditing(null)}>취소</button>
-              <button className="btn btn-primary">저장</button>
+              <button className="btn btn-primary" disabled={busy}>저장</button>
             </div>
           </form>
         </Modal>

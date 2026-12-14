@@ -3,7 +3,8 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { get, post, put } from '../api'
 import { ErrorBox, Loading, PageHead } from '../components/ui'
 import { addDaysISO, clientLabel, todayISO, won } from '../format'
-import type { Client, Quote, QuoteItem } from '../types'
+import { computeTax, TAX_MODES } from '../tax'
+import type { Client, Quote, QuoteItem, TaxMode } from '../types'
 
 const emptyItem = (): QuoteItem => ({ description: '', quantity: 1, unit_price: 0 })
 
@@ -15,7 +16,7 @@ export default function QuoteEdit() {
   const [title, setTitle] = useState('')
   const [issueDate, setIssueDate] = useState(todayISO())
   const [validUntil, setValidUntil] = useState(addDaysISO(todayISO(), 14))
-  const [applyVat, setApplyVat] = useState(true)
+  const [taxMode, setTaxMode] = useState<TaxMode>('vat')
   const [notes, setNotes] = useState('')
   const [items, setItems] = useState<QuoteItem[]>([emptyItem()])
   const [error, setError] = useState<string | null>(null)
@@ -32,7 +33,7 @@ export default function QuoteEdit() {
         setTitle(q.title)
         setIssueDate(q.issue_date)
         setValidUntil(q.valid_until ?? '')
-        setApplyVat(q.apply_vat)
+        setTaxMode(q.tax_mode)
         setNotes(q.notes)
         setItems(q.items.map(({ description, quantity, unit_price }) => ({ description, quantity, unit_price })))
       }).catch((e) => setError(e.message))
@@ -40,7 +41,7 @@ export default function QuoteEdit() {
   }, [id])
 
   const subtotal = items.reduce((s, i) => s + (i.quantity || 0) * (i.unit_price || 0), 0)
-  const vat = applyVat ? Math.round(subtotal * 0.1) : 0
+  const t = computeTax(subtotal, taxMode)
 
   const setItem = (idx: number, patch: Partial<QuoteItem>) =>
     setItems((arr) => arr.map((it, i) => (i === idx ? { ...it, ...patch } : it)))
@@ -52,7 +53,7 @@ export default function QuoteEdit() {
     try {
       const body = {
         client_id: clientId, title, issue_date: issueDate, valid_until: validUntil || null,
-        apply_vat: applyVat, notes, items: items.filter((i) => i.description.trim()),
+        tax_mode: taxMode, notes, items: items.filter((i) => i.description.trim()),
       }
       const q = id ? await put<Quote>(`/quotes/${id}`, body) : await post<Quote>('/quotes', body)
       nav(`/quotes/${q.id}`)
@@ -90,10 +91,11 @@ export default function QuoteEdit() {
             </select>
           </div>
           <div className="field">
-            <label>부가세</label>
-            <label className="check" style={{ height: 40 }}>
-              <input type="checkbox" checked={applyVat} onChange={(e) => setApplyVat(e.target.checked)} /> 부가세 10% 별도 청구
-            </label>
+            <label>세금</label>
+            <select className="input" value={taxMode} onChange={(e) => setTaxMode(e.target.value as TaxMode)}>
+              {TAX_MODES.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+            </select>
+            <span className="muted small">{TAX_MODES.find((m) => m.id === taxMode)?.hint}</span>
           </div>
           <div className="field"><label>발행일</label><input type="date" className="input" value={issueDate} onChange={(e) => setIssueDate(e.target.value)} required /></div>
           <div className="field"><label>유효기간</label><input type="date" className="input" value={validUntil} onChange={(e) => setValidUntil(e.target.value)} /></div>
@@ -119,8 +121,9 @@ export default function QuoteEdit() {
         <button type="button" className="btn btn-ghost btn-sm" style={{ marginTop: 10 }} onClick={() => setItems((a) => [...a, emptyItem()])}>+ 품목 추가</button>
         <div className="totals">
           <div><span className="muted">공급가액</span><span>{won(subtotal)}</span></div>
-          <div><span className="muted">부가세</span><span>{won(vat)}</span></div>
-          <div className="grand"><span>합계</span><span>{won(subtotal + vat)}</span></div>
+          {taxMode === 'vat' && <div><span className="muted">부가세</span><span>{won(t.vat)}</span></div>}
+          {taxMode === 'withholding' && <div><span className="muted">원천징수 3.3%</span><span>−{won(t.withholding)}</span></div>}
+          <div className="grand"><span>{taxMode === 'withholding' ? '실수령액' : '합계'}</span><span>{won(t.total)}</span></div>
         </div>
       </div>
 

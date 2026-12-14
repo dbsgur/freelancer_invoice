@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { get, post } from '../api'
-import { Empty, ErrorBox, InvoiceBadge, Loading, Modal, PageHead, Progress } from '../components/ui'
+import { Empty, ErrorBox, InvoiceBadge, Loading, Modal, PageHead, Progress, useBusy } from '../components/ui'
 import { addDaysISO, clientLabel, fmtDate, todayISO, won } from '../format'
 import type { Client, Invoice, InvoiceStatus } from '../types'
 import { useLoad } from '../useLoad'
@@ -72,15 +72,13 @@ function NewInvoice({ onClose, onCreated }: { onClose: () => void; onCreated: (i
   const [amount, setAmount] = useState(0)
   const [issue, setIssue] = useState(todayISO())
   const [due, setDue] = useState(addDaysISO(todayISO(), 14))
-  const [err, setErr] = useState<string | null>(null)
+  const { busy, err, run } = useBusy()
 
-  const submit = async (e: FormEvent) => {
+  const submit = (e: FormEvent) => {
     e.preventDefault()
-    try {
-      onCreated(await post<Invoice>('/invoices', {
-        client_id: clientId || clients?.[0]?.id, title, amount, issue_date: issue, due_date: due,
-      }))
-    } catch (e) { setErr(e instanceof Error ? e.message : '실패') }
+    run(async () => onCreated(await post<Invoice>('/invoices', {
+      client_id: clientId || clients?.[0]?.id, title, amount, issue_date: issue, due_date: due,
+    })))
   }
 
   return (
@@ -97,11 +95,11 @@ function NewInvoice({ onClose, onCreated }: { onClose: () => void; onCreated: (i
         <div className="field"><label>청구 금액 (원, 부가세 포함)</label><input className="input" type="number" min={1} value={amount} onChange={(e) => setAmount(Number(e.target.value))} required /></div>
         <div className="form-grid">
           <div className="field"><label>발행일</label><input type="date" className="input" value={issue} onChange={(e) => setIssue(e.target.value)} /></div>
-          <div className="field"><label>지급 기한</label><input type="date" className="input" value={due} onChange={(e) => setDue(e.target.value)} /></div>
+          <div className="field"><label>지급 기한</label><input type="date" className="input" min={issue} value={due} onChange={(e) => setDue(e.target.value)} /></div>
         </div>
         <div className="modal-actions">
           <button type="button" className="btn btn-ghost" onClick={onClose}>취소</button>
-          <button className="btn btn-primary" disabled={!clients?.length}>만들기</button>
+          <button className="btn btn-primary" disabled={!clients?.length || busy}>만들기</button>
         </div>
       </form>
     </Modal>

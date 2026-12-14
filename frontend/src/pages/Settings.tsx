@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { get, post, put } from '../api'
 import { useAuth } from '../auth'
-import { ErrorBox, PageHead } from '../components/ui'
+import { ErrorBox, PageHead, useBusy } from '../components/ui'
 import { won } from '../format'
 import type { Plan, User } from '../types'
 import { useLoad } from '../useLoad'
@@ -26,7 +26,8 @@ export default function Settings() {
     } catch (e) { setErr(e instanceof Error ? e.message : '실패') }
   }
 
-  const changePlan = async (plan: 'free' | 'pro') => setUser(await post<User>('/billing/plan', { plan }))
+  const planOp = useBusy()
+  const changePlan = (plan: 'free' | 'pro') => planOp.run(async () => setUser(await post<User>('/billing/plan', { plan })))
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }))
 
   return (
@@ -62,7 +63,7 @@ export default function Settings() {
                 <div className="price">{p.price_monthly ? won(p.price_monthly) : '0원'}<small> / 월</small></div>
                 <ul>{p.features.map((f) => <li key={f}>{f}</li>)}</ul>
                 {!current && (
-                  <button className={`btn ${isPro ? 'btn-gold' : 'btn-ghost'}`} style={{ width: '100%' }} onClick={() => changePlan(p.id)}>
+                  <button className={`btn ${isPro ? 'btn-gold' : 'btn-ghost'}`} style={{ width: '100%' }} onClick={() => changePlan(p.id)} disabled={planOp.busy}>
                     {isPro ? '프로로 업그레이드' : '무료로 전환'}
                   </button>
                 )}
@@ -70,6 +71,7 @@ export default function Settings() {
             )
           })}
         </div>
+        <ErrorBox msg={planOp.err} />
         <p className="muted small" style={{ marginTop: 14 }}>* 데모: 결제 연동 전이라 버튼을 누르면 바로 플랜이 바뀝니다.</p>
       </div>
     </>

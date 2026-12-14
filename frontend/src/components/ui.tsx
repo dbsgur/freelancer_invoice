@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import type { ReactNode } from 'react'
 import type { ContractStatus, InvoiceStatus, QuoteStatus } from '../types'
 
@@ -74,3 +75,36 @@ export function Progress({ value, max }: { value: number; max: number }) {
 
 export const Loading = () => <div className="muted" style={{ padding: 24 }}>불러오는 중…</div>
 export const ErrorBox = ({ msg }: { msg: string | null }) => (msg ? <div className="error">{msg}</div> : null)
+
+/** backend/app/transitions.py 와 같은 표. 드롭다운에 갈 수 있는 상태만 보여준다. */
+export const QUOTE_NEXT: Record<QuoteStatus, QuoteStatus[]> = {
+  draft: ['sent', 'accepted', 'rejected'],
+  sent: ['draft', 'accepted', 'rejected'],
+  rejected: ['draft'],
+  accepted: [],
+}
+export const CONTRACT_NEXT: Record<ContractStatus, ContractStatus[]> = {
+  draft: ['sent', 'signed', 'cancelled'],
+  sent: ['draft', 'signed', 'cancelled'],
+  signed: ['cancelled'],
+  cancelled: [],
+}
+
+/** 버튼 연타로 같은 요청이 두 번 가지 않게: busy 동안 disabled. */
+export function useBusy() {
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const run = async (fn: () => Promise<void>) => {
+    if (busy) return
+    setBusy(true)
+    setErr(null)
+    try {
+      await fn()
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : '실패했습니다.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return { busy, err, setErr, run }
+}

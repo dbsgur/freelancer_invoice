@@ -23,7 +23,11 @@ function messageFrom(body: unknown, fallback: string): string {
   if (body && typeof body === 'object' && 'detail' in body) {
     const d = (body as { detail: unknown }).detail
     if (typeof d === 'string') return d
-    if (Array.isArray(d) && d[0]?.msg) return '입력값을 확인해주세요.'
+    if (Array.isArray(d) && d[0]?.msg) {
+      // 서버가 직접 쓴 검증 문구("Value error, ...")는 그대로 보여준다
+      const m = String(d[0].msg)
+      return m.startsWith('Value error, ') ? m.slice('Value error, '.length) : '입력값을 확인해주세요.'
+    }
   }
   return fallback
 }

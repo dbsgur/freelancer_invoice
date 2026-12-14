@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { del, get, patch, put } from '../api'
 import { useAuth } from '../auth'
-import { CONTRACT_STATUS, ContractBadge, ErrorBox, Loading, PageHead } from '../components/ui'
+import { CONTRACT_NEXT, CONTRACT_STATUS, ContractBadge, ErrorBox, Loading, PageHead, useBusy } from '../components/ui'
 import { fmtDate, won } from '../format'
 import type { Contract, ContractStatus } from '../types'
 import { useLoad } from '../useLoad'
@@ -14,19 +14,18 @@ export default function ContractDetail() {
   const { data: c, setData, error, loading } = useLoad(() => get<Contract>(`/contracts/${id}`), [id])
   const [draft, setDraft] = useState<Contract | null>(null)
   const [msg, setMsg] = useState<string | null>(null)
-  const [err, setErr] = useState<string | null>(null)
+  const { busy, err, run } = useBusy()
 
   useEffect(() => { if (c) setDraft(c) }, [c])
 
   if (loading && !c) return <Loading />
   if (!c || !draft) return <ErrorBox msg={error} />
 
-  const locked = c.status === 'signed'
+  // 한 번이라도 서명했거나 해지된 계약서는 잠김 (백엔드와 동일)
+  const locked = !!c.signed_at || c.status === 'signed' || c.status === 'cancelled'
   const dirty = JSON.stringify(c) !== JSON.stringify(draft)
 
-  const save = async () => {
-    setErr(null)
-    try {
+  const save = () => run(async () => {
       const saved = await put<Contract>(`/contracts/${c.id}`, {
         client_id: draft.client.id, quote_id: draft.quote_id, title: draft.title, body: draft.body,
         amount: draft.amount, start_date: draft.start_date || null, end_date: draft.end_date || null,
@@ -34,19 +33,17 @@ export default function ContractDetail() {
       setData(saved)
       setMsg('저장했습니다.')
       setTimeout(() => setMsg(null), 2000)
-    } catch (e) { setErr(e instanceof Error ? e.message : '실패') }
-  }
+  })
 
-  const setStatus = async (s: ContractStatus) => {
+  const setStatus = (s: ContractStatus) => {
     if (dirty && !confirm('저장하지 않은 변경이 있어요. 버리고 상태를 바꿀까요?')) return
-    setErr(null)
-    try { setData(await patch<Contract>(`/contracts/${c.id}/status`, { status: s })) } catch (e) { setErr(e instanceof Error ? e.message : '실패') }
+    if (s === 'signed' && !confirm('서명 완료로 바꾸면 계약서를 더 이상 수정·삭제할 수 없습니다. 계속할까요?')) return
+    run(async () => setData(await patch<Contract>(`/contracts/${c.id}/status`, { status: s })))
   }
 
-  const remove = async () => {
+  const remove = () => {
     if (!confirm('이 계약서를 삭제할까요?')) return
-    await del(`/contracts/${c.id}`)
-    nav('/contracts')
+    run(async () => { await del(`/contracts/${c.id}`); nav('/contracts') })
   }
 
   const upd = (patch: Partial<Contract>) => setDraft((d) => (d ? { ...d, ...patch } : d))
@@ -55,10 +52,14 @@ export default function ContractDetail() {
     <>
       <PageHead title={c.title} desc={c.quote_id ? `견적서 기반` : '직접 작성'}>
         <ContractBadge s={c.status} />
-        <select className="input" style={{ width: 120, height: 38 }} value={c.status} onChange={(e) => setStatus(e.target.value as ContractStatus)} aria-label="상태 변경">
-          {(Object.keys(CONTRACT_STATUS) as ContractStatus[]).map((s) => <option key={s} value={s}>{CONTRACT_STATUS[s][0]}</option>)}
-        </select>
-        {!locked && <button className="btn btn-primary" onClick={save} disabled={!dirty}>저장</button>}
+        {CONTRACT_NEXT[c.status].length > 0 && (
+          <select className="input" style={{ width: 130, height: 38 }} value="" disabled={busy}
+            onChange={(e) => e.target.value && setStatus(e.target.value as ContractStatus)} aria-label="상태 변경">
+            <option value="">상태 변경…</option>
+            {CONTRACT_NEXT[c.status].map((s) => <option key={s} value={s}>{CONTRACT_STATUS[s][0]}</option>)}
+          </select>
+        )}
+        {!locked && <button className="btn btn-primary" onClick={save} disabled={!dirty || busy}>저장</button>}
         <button className="btn btn-ghost" onClick={() => window.print()}>PDF 저장·인쇄</button>
       </PageHead>
       {msg && <div className="notice no-print" style={{ marginBottom: 12 }}>{msg}</div>}
@@ -97,7 +98,7 @@ export default function ContractDetail() {
           <div><strong>을</strong> {user?.business_name || user?.name}<br />(서명 또는 인)</div>
         </div>
       </article>
-      {!locked && <div className="no-print" style={{ marginTop: 16 }}><button className="btn btn-danger btn-sm" onClick={remove}>계약서 삭제</button></div>}
+      {!locked && <div className="no-print" style={{ marginTop: 16 }}><button className="btn btn-danger btn-sm" onClick={remove} disabled={busy}>계약서 삭제</button></div>}
     </>
   )
 }
