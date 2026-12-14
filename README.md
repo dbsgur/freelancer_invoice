@@ -1,61 +1,151 @@
-# 랜서노트 (lancer_invoice)
+<div align="center">
 
-1인 프리랜서를 위한 **견적서 · 계약서 · 입금 관리** 웹앱. FastAPI + React(Vite, TypeScript).
+<img src="frontend/public/favicon.svg" width="72" alt="랜서노트 로고" />
 
-테마: 파랑(브랜드·주요 액션) / 흰색(바탕) / 금색(프로 플랜·강조 포인트).
+# 랜서노트 · freelancer_invoice
 
-## 기능
+**1인 프리랜서를 위한 견적서 · 계약서 · 입금 관리**
 
-- **거래처** 관리 (무료 플랜 3곳 제한 → 프로 무제한)
-- **견적서**: 품목·수량·단가 입력 시 공급가액/부가세(10%)/합계 자동 계산, 연도별 번호(`Q-2026-0001`), 상태(작성 중·발송·승인·거절), 복제, 인쇄·PDF 저장
-- **계약서**: 견적서에서 표준 조항(업무 범위·금액·검수·저작권·해지) 자동 생성 후 편집, 서명 완료 시 잠금
-- **청구·입금**: 견적서에서 청구서 생성, 분할 입금 기록, 미입금/부분 입금/연체/입금 완료 자동 판정, 입금 안내 문자 복사
-- **대시보드**: 미수금, 연체, 이번 달 입금, 진행 중 견적, 최근 6개월 입금 그래프
-- **요금제**: 무료 / 프로(월 9,900원) — 현재는 데모로 버튼 클릭 시 플랜 변경
+견적서를 쓰면 계약서와 청구서가 따라오고, 입금을 기록하면 미수금과 연체가 알아서 정리됩니다.
 
-## 실행
+![FastAPI](https://img.shields.io/badge/FastAPI-0.168-1544b8?logo=fastapi&logoColor=white)
+![React](https://img.shields.io/badge/React-19-1544b8?logo=react&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-7-1544b8?logo=typescript&logoColor=white)
+![SQLAlchemy](https://img.shields.io/badge/SQLAlchemy-2.1-1544b8)
+![PRO](https://img.shields.io/badge/PRO-월_9,900원-d4a63a)
+
+<img src="docs/screenshots/dashboard.png" alt="대시보드" width="900" />
+
+</div>
+
+---
+
+## 왜 만들었나
+
+프리랜서의 돈 관리는 보통 이렇게 흩어져 있습니다 — 견적은 엑셀, 계약서는 한글 파일, 입금 확인은 은행 앱, "그 건 돈 들어왔나?"는 기억.
+랜서노트는 **견적 → 계약 → 청구 → 입금**을 한 흐름으로 묶어, 받을 돈이 얼마고 누가 늦고 있는지를 첫 화면에서 보여줍니다.
+
+```
+견적서 작성 ──▶ 계약서 생성 (표준 조항 자동 채움) ──▶ 서명 완료 · 잠금
+     │
+     └──────▶ 청구서 생성 ──▶ 입금 기록 (분할 가능) ──▶ 미입금 / 부분 입금 / 연체 / 완료
+```
+
+## 주요 기능
+
+| | 기능 | 설명 |
+|---|---|---|
+| 📊 | **대시보드** | 미수금 · 연체 · 이번 달 입금 · 진행 중 견적, 최근 6개월 입금 그래프 |
+| 🧾 | **견적서** | 품목 × 수량 × 단가 → 공급가액·부가세(10%)·합계 자동 계산, `Q-2026-0001` 연도별 번호, 복제, PDF 저장 |
+| ✍️ | **계약서** | 견적서에서 한 번에 생성 — 업무 범위·금액·대금 지급·검수·저작권·해지 조항 자동 작성, 서명 완료 시 잠금 |
+| 💰 | **청구·입금** | 분할 입금 기록, 상태 자동 판정(연체 포함), 초과 입금 방지, 입금 안내 문자 복사 |
+| 👥 | **거래처** | 담당자·회사·연락처·메모, 문서가 연결된 거래처는 삭제 보호 |
+| ⭐ | **요금제** | 무료(거래처 3곳) / <b>프로</b>(무제한, 월 9,900원) |
+
+## 화면
+
+### 견적서 — 작성하면 바로 문서가 됩니다
+| 작성 | 출력 (인쇄 · PDF) |
+|---|---|
+| <img src="docs/screenshots/quote-edit.png" alt="견적서 작성" /> | <img src="docs/screenshots/quote-full.png" alt="견적서 출력" /> |
+
+### 계약서 — 견적 내용으로 조항이 채워집니다
+<img src="docs/screenshots/contract.png" alt="계약서" width="900" />
+
+### 청구·입금 — 받을 돈만 모아 보고, 나눠 받은 돈도 기록
+| 청구서 목록 | 입금 기록 · 안내 문자 |
+|---|---|
+| <img src="docs/screenshots/invoices.png" alt="청구서 목록" /> | <img src="docs/screenshots/invoice-detail.png" alt="청구서 상세" /> |
+
+### 거래처 · 설정과 요금제
+| 거래처 | 설정 · 요금제 |
+|---|---|
+| <img src="docs/screenshots/clients.png" alt="거래처" /> | <img src="docs/screenshots/settings.png" alt="설정과 요금제" /> |
+
+<details>
+<summary>로그인 · 가입 화면</summary>
+
+<img src="docs/screenshots/signup.png" alt="가입 화면" width="900" />
+</details>
+
+## 디자인
+
+| 색 | 값 | 쓰는 곳 |
+|---|---|---|
+| ![](https://img.shields.io/badge/-%20%20%20%20%20-0a1f52) 네이비 | `#0a1f52` | 사이드바, 문서 머리 선 |
+| ![](https://img.shields.io/badge/-%20%20%20%20%20-1544b8) 블루 | `#1544b8` | 주요 버튼, 강조 카드, 선택 상태 |
+| ![](https://img.shields.io/badge/-%20%20%20%20%20-f6f8fc) 화이트 | `#ffffff` / `#f6f8fc` | 카드 / 바탕 |
+| ![](https://img.shields.io/badge/-%20%20%20%20%20-d4a63a) 골드 | `#d4a63a` | PRO 배지·업그레이드 버튼, 문서 합계 강조선 — **아껴서** |
+
+글꼴은 Pretendard, 숫자는 고정폭(tabular)으로 금액 열이 흔들리지 않게 맞췄습니다. 토큰은 [`frontend/src/index.css`](frontend/src/index.css) 맨 위에 있습니다.
+
+## 빠르게 실행하기
+
+**필요:** Python 3.12+, Node 20.19+ (`.nvmrc` = 24)
 
 ```bash
-# 백엔드 (Python 3.12+)
+# 1) 백엔드 — http://localhost:8000 (API 문서: /docs)
 cd backend
 python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 .venv/bin/uvicorn app.main:app --reload --port 8000
 
-# 프론트엔드 (Node 20.19+ / 22+, .nvmrc 참고)
+# 2) 프론트엔드 — http://localhost:5173 (/api 는 8000으로 프록시)
 cd frontend
-npm install
-npm run dev   # http://localhost:5173 — /api 는 8000번으로 프록시
+nvm use && npm install && npm run dev
 ```
 
-테스트: `cd backend && .venv/bin/python -m pytest -q`
+테스트:
+
+```bash
+cd backend && .venv/bin/python -m pytest -q
+```
 
 ### 환경 변수 (backend)
 
 | 이름 | 기본값 | 설명 |
 | --- | --- | --- |
 | `DATABASE_URL` | `sqlite:///./lancer.db` | SQLAlchemy URL (운영은 PostgreSQL 권장) |
-| `SECRET_KEY` | 개발용 값 | JWT 서명 키 — 운영에서 반드시 교체 |
-| `CORS_ORIGINS` | `http://localhost:5173` | 쉼표 구분 |
+| `SECRET_KEY` | 개발용 값 | JWT 서명 키 — **운영에서 반드시 교체** |
+| `CORS_ORIGINS` | `http://localhost:5173` | 쉼표로 구분 |
 | `FREE_CLIENT_LIMIT` | `3` | 무료 플랜 거래처 수 |
 
 ## 구조
 
 ```
-backend/app
-  models.py        User, Client, Quote(+Item), Contract, Invoice(+Payment)
-  routers/         auth, clients, quotes, contracts, invoices, dashboard, billing
-  numbering.py     사용자·연도별 문서 번호
-backend/tests      흐름·권한 격리·요금제 한도 테스트
-frontend/src
-  pages/           화면별 컴포넌트
-  components/      레이아웃, 배지·모달 등 공용 UI
-  index.css        색 토큰(파랑/흰색/금색)과 전체 스타일
+backend/
+  app/
+    models.py        User · Client · Quote(+Item) · Contract · Invoice(+Payment)
+    routers/         auth · clients · quotes · contracts · invoices · dashboard · billing
+    numbering.py     사용자·연도별 문서 번호 (삭제해도 중복 없음)
+    security.py      PBKDF2 비밀번호 해시, JWT
+  tests/             전체 흐름 · 사용자 간 데이터 격리 · 요금제 한도
+frontend/
+  src/
+    pages/           화면별 컴포넌트
+    components/      레이아웃 · 배지 · 모달 등 공용 UI
+    index.css        색 토큰과 전체 스타일 (인쇄용 스타일 포함)
+docs/screenshots/    README 이미지
 ```
 
-## 다음 할 일
+### API 한눈에
 
-- [ ] 결제 연동(토스페이먼츠·포트원 정기결제) — `routers/billing.py`의 `change_plan`을 웹훅 확인 방식으로 교체
-- [ ] 견적서·계약서 공유 링크(고객이 로그인 없이 보고 승인/전자서명)
-- [ ] 입금 기한 알림 메일
+| 메서드 | 경로 | 설명 |
+|---|---|---|
+| `POST` | `/api/auth/signup` · `/login` | 가입 · 로그인 (JWT) |
+| `GET·PUT` | `/api/auth/me` | 내 사업자 정보 |
+| `CRUD` | `/api/clients` | 거래처 |
+| `CRUD` | `/api/quotes` | 견적서 (+ `/status`, `/duplicate`) |
+| `POST` | `/api/quotes/{id}/contract` · `/invoice` | 견적서 → 계약서 · 청구서 |
+| `CRUD` | `/api/contracts` | 계약서 (+ `/status`) |
+| `CRUD` | `/api/invoices` | 청구서 |
+| `POST·DELETE` | `/api/invoices/{id}/payments` | 입금 기록 |
+| `GET` | `/api/dashboard` | 대시보드 집계 |
+| `GET·POST` | `/api/billing/plans` · `/plan` | 요금제 |
+
+## 로드맵
+
+- [ ] 결제 연동 (토스페이먼츠 · 포트원 정기결제) — 지금은 데모라 버튼만 누르면 플랜이 바뀝니다
+- [ ] 고객용 공유 링크 — 로그인 없이 견적 승인 · 전자서명
+- [ ] 지급 기한 알림 메일
 - [ ] Alembic 마이그레이션 (현재는 시작 시 `create_all`)
 - [ ] 세금계산서 발행 여부 체크
