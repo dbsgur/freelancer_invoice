@@ -41,7 +41,11 @@
 | ✍️ | **계약서** | 견적서에서 한 번에 생성 — 업무 범위·금액(원천징수 문구 포함)·대금 지급·검수·저작권·해지 조항 자동 작성, 서명하면 수정·삭제 잠금 |
 | ✂️ | **분할 청구** | 착수금 50 · 잔금 50 같은 프리셋, 원 단위 절사 차액은 마지막 회차로, 이미 청구한 금액은 빼고 남은 금액만 — 이중 청구 없음 |
 | 💰 | **청구·입금** | 청구서 PDF, 나눠 받은 입금 기록, 상태 자동 판정(연체 포함, 한국 시간 기준), 초과·미래 입금 방지, 입금 안내 문자 복사 |
-| 👥 | **거래처** | 담당자·회사·연락처·메모, 문서가 연결된 거래처는 삭제 보호 |
+| 🔗 | **고객 공유 링크** <sup>PRO</sup> | 로그인 없이 견적 승인 · 계약 서명 · 수정 요청. 공유 뒤 내용이 바뀌면 다시 확인받고(문서 버전), 이름 · 한국 시간 · IP · 버전을 **전자 동의 기록**으로 남김 |
+| 🔔 | **고객 응답 · 입금 알림** | 대시보드에 승인 · 서명 · 수정 요청이 모이고 다음 단계 버튼으로 이어짐. 연체 · 기한 임박 청구서는 메일 · 카톡 문구로 안내하고 보낸 시각을 기록 |
+| 🧮 | **종합소득세 CSV** <sup>PRO</sup> | 연간 입금 내역 — 공급가액 · 부가세 · 원천징수세액을 견적서 금액 그대로 나누고, 거래처 사업자번호까지 |
+| 📝 | **계약서 기본 조항** <sup>PRO</sup> | 내 방식대로 조항 편집, 치환자 클릭 삽입 · 예시 미리 보기 · 오타 검사 |
+| 👥 | **거래처** | 담당자 · 회사 · 사업자번호 · 메모, 거래처별 거래 이력(누적 청구 · 평균 입금 소요 · 기한 대비 지연), 자주 쓰는 품목 |
 | ⭐ | **요금제** | 무료(거래처 3곳, 2회 분할) / <b>프로</b>(거래처 무제한, 최대 12회 분할, 월 9,900원) |
 
 ## 화면
@@ -67,6 +71,20 @@
 
 <img src="docs/screenshots/invoice-print.png" alt="청구서 인쇄" width="900" />
 </details>
+
+### 고객 공유 링크 — 로그인 없이 승인 · 서명
+| 견적 승인 (전자 동의 기록) | 계약 서명 |
+|---|---|
+| <img src="docs/screenshots/public-quote-full.png" alt="공개 견적서" /> | <img src="docs/screenshots/public-contract-full.png" alt="공개 계약서" /> |
+
+고객이 수정을 요청하면 견적서에 바로 뜨고, 고쳐 저장하면 같은 링크에서 새 내용을 보게 됩니다.
+
+<img src="docs/screenshots/quote-change.png" alt="수정 요청" width="900" />
+
+### 거래처 이력 · 계약서 기본 조항
+| 거래처 상세 | 계약서 조항 편집 |
+|---|---|
+| <img src="docs/screenshots/client-detail.png" alt="거래처 상세" /> | <img src="docs/screenshots/settings-template.png" alt="계약서 조항 편집" /> |
 
 ### 거래처 · 설정과 요금제
 | 거래처 | 설정 · 요금제 |
@@ -127,14 +145,16 @@ cd backend && .venv/bin/python -m pytest -q
 ```
 backend/
   app/
-    models.py        User · Client · Quote(+Item) · Contract · Invoice(+Payment)
+    models.py        User · Client · Quote(+Item) · Contract · Invoice(+Payment) · ItemPreset
     routers/         auth · clients · quotes · contracts · invoices · dashboard · billing
+                     sharing(공유 링크) · presets(자주 쓰는 품목) · reports(CSV)
+    contract_template.py  계약서 조항 템플릿 · 치환자
     tax.py           부가세·원천징수 정수 계산 (frontend/src/tax.ts 와 같은 규칙)
     transitions.py   문서 상태 전이 표 (승인·서명은 되돌릴 수 없음)
     migrate.py       시작 시 멱등 마이그레이션 (Alembic 도입 전까지)
     numbering.py     사용자·연도별 문서 번호 (삭제해도 중복 없음)
     security.py      PBKDF2 비밀번호 해시, JWT
-  tests/             흐름 · 데이터 격리 · 요금제 · 버그 회귀 테스트 (31개)
+  tests/             흐름 · 데이터 격리 · 요금제 · 공유 · 버그 회귀 테스트 (52개)
 frontend/
   src/
     pages/           화면별 컴포넌트
@@ -156,13 +176,21 @@ docs/screenshots/    README 이미지
 | `CRUD` | `/api/contracts` | 계약서 (+ `/status`) |
 | `CRUD` | `/api/invoices` | 청구서 |
 | `POST·DELETE` | `/api/invoices/{id}/payments` | 입금 기록 |
-| `GET` | `/api/dashboard` | 대시보드 집계 |
+| `POST` | `/api/invoices/{id}/reminded` | 입금 안내 보낸 시각 기록 |
+| `GET` | `/api/dashboard` · `/reminders` · `/activity` | 대시보드 집계 · 입금 안내 대상 · 고객 응답 |
+| `GET` | `/api/clients/{id}/summary` | 거래처별 거래 이력 |
+| `CRUD` | `/api/presets` | 자주 쓰는 품목 |
+| `POST·DELETE` | `/api/quotes/{id}/share` · `/api/contracts/{id}/share` | 공유 링크 만들기 · 끊기 (프로) |
+| `GET·POST` | `/api/public/quotes/{token}` (+ `/accept`, `/request-change`) | 고객용: 견적 보기 · 승인 · 수정 요청 (로그인 없음) |
+| `GET·POST` | `/api/public/contracts/{token}` (+ `/sign`) | 고객용: 계약서 보기 · 서명 |
+| `GET·PUT·DELETE` | `/api/auth/me/contract-template` | 계약서 기본 조항 (편집은 프로) |
+| `GET` | `/api/reports/income.csv?year=` | 종합소득세용 연간 입금 내역 (프로) |
 | `GET·POST` | `/api/billing/plans` · `/plan` | 요금제 |
 
 ## 로드맵
 
 - [ ] 결제 연동 (토스페이먼츠 · 포트원 정기결제) — 지금은 데모라 버튼만 누르면 플랜이 바뀝니다
-- [ ] 고객용 공유 링크 — 로그인 없이 견적 승인 · 전자서명
-- [ ] 지급 기한 알림 메일
+- [x] 고객용 공유 링크 — 로그인 없이 견적 승인 · 계약 서명 · 수정 요청
+- [ ] 지급 기한 알림 메일 자동 발송 (지금은 메일 앱 · 문구 복사 + 보낸 기록)
 - [ ] Alembic 마이그레이션 (현재는 시작 시 `create_all`)
 - [ ] 세금계산서 발행 여부 체크
