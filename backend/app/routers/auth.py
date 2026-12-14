@@ -6,6 +6,9 @@ from ..models import User
 from ..schemas import LoginIn, ProfileIn, SignupIn, TokenOut, UserOut
 from ..security import create_token, hash_password, verify_password
 
+# 없는 이메일도 같은 시간만큼 해시를 계산해, 응답 시간으로 가입 여부를 알 수 없게 한다.
+_DUMMY_HASH = hash_password("timing-equalizer")
+
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 
@@ -23,7 +26,8 @@ def signup(body: SignupIn, db: DB):
 @router.post("/login", response_model=TokenOut)
 def login(body: LoginIn, db: DB):
     user = db.scalar(select(User).where(User.email == body.email.lower()))
-    if not user or not verify_password(body.password, user.password_hash):
+    ok = verify_password(body.password, user.password_hash if user else _DUMMY_HASH)
+    if not user or not ok:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "이메일 또는 비밀번호가 올바르지 않습니다.")
     return TokenOut(access_token=create_token(user.id))
 

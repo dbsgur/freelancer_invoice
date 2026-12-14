@@ -1,9 +1,10 @@
 from datetime import date, datetime, timezone
 
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import BigInteger, Date, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from .config import VAT_RATE
+from . import tax
+from .config import today
 from .db import Base
 
 
@@ -41,6 +42,7 @@ class Client(Base):
 
 class Quote(Base):
     __tablename__ = "quotes"
+    __table_args__ = (UniqueConstraint("user_id", "number"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
@@ -49,7 +51,7 @@ class Quote(Base):
     title: Mapped[str] = mapped_column(String(200))
     issue_date: Mapped[date] = mapped_column(Date)
     valid_until: Mapped[date | None] = mapped_column(Date, nullable=True)
-    apply_vat: Mapped[bool] = mapped_column(Boolean, default=True)
+    tax_mode: Mapped[str] = mapped_column(String(20), default="vat")  # vat | withholding | none
     notes: Mapped[str] = mapped_column(Text, default="")
     status: Mapped[str] = mapped_column(String(20), default="draft")  # draft|sent|accepted|rejected
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -58,18 +60,37 @@ class Quote(Base):
     items: Mapped[list["QuoteItem"]] = relationship(
         back_populates="quote", cascade="all, delete-orphan", order_by="QuoteItem.position"
     )
+    invoices: Mapped[list["Invoice"]] = relationship(viewonly=True)
+
+    @property
+    def invoice_count(self) -> int:
+        return len(self.invoices)
+
+    @property
+    def invoiced_amount(self) -> int:
+        """이 견적서로 이미 발행한 청구서 금액 합계."""
+        return sum(i.amount for i in self.invoices)
 
     @property
     def subtotal(self) -> int:
         return sum(i.quantity * i.unit_price for i in self.items)
 
     @property
+    def _tax(self) -> dict[str, int]:
+        return tax.compute(self.subtotal, self.tax_mode)
+
+    @property
     def vat(self) -> int:
-        return round(self.subtotal * VAT_RATE) if self.apply_vat else 0
+        return self._tax["vat"]
+
+    @property
+    def withholding(self) -> int:
+        return self._tax["withholding"]
 
     @property
     def total(self) -> int:
-        return self.subtotal + self.vat
+        """청구할 금액. 원천징수면 세후 금액."""
+        return self._tax["total"]
 
 
 class QuoteItem(Base):
@@ -80,7 +101,7 @@ class QuoteItem(Base):
     position: Mapped[int] = mapped_column(Integer, default=0)
     description: Mapped[str] = mapped_column(String(300))
     quantity: Mapped[int] = mapped_column(Integer, default=1)
-    unit_price: Mapped[int] = mapped_column(Integer, default=0)
+    unit_price: Mapped[int] = mapped_column(BigInteger, default=0)
 
     quote: Mapped[Quote] = relationship(back_populates="items")
 
@@ -94,7 +115,7 @@ class Contract(Base):
     quote_id: Mapped[int | None] = mapped_column(ForeignKey("quotes.id", ondelete="SET NULL"), nullable=True)
     title: Mapped[str] = mapped_column(String(200))
     body: Mapped[str] = mapped_column(Text, default="")
-    amount: Mapped[int] = mapped_column(Integer, default=0)
+    amount: Mapped[int] = mapped_column(BigInteger, default=0)
     start_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     status: Mapped[str] = mapped_column(String(20), default="draft")  # draft|sent|signed|cancelled
@@ -108,6 +129,7 @@ class Invoice(Base):
     """청구서. 입금(Payment)을 여러 번 나눠 받을 수 있다."""
 
     __tablename__ = "invoices"
+    __table_args__ = (UniqueConstraint("user_id", "number"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
@@ -118,7 +140,7 @@ class Invoice(Base):
     )
     number: Mapped[str] = mapped_column(String(30))
     title: Mapped[str] = mapped_column(String(200))
-    amount: Mapped[int] = mapped_column(Integer)
+    amount: Mapped[int] = mapped_column(BigInteger)
     issue_date: Mapped[date] = mapped_column(Date)
     due_date: Mapped[date] = mapped_column(Date)
     memo: Mapped[str] = mapped_column(Text, default="")
@@ -141,7 +163,7 @@ class Invoice(Base):
     def status(self) -> str:
         if self.paid_amount >= self.amount:
             return "paid"
-        if self.due_date < date.today():
+        if self.due_date < today():
             return "overdue"
         if self.paid_amount > 0:
             return "partial"
@@ -153,7 +175,7 @@ class Payment(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     invoice_id: Mapped[int] = mapped_column(ForeignKey("invoices.id", ondelete="CASCADE"), index=True)
-    amount: Mapped[int] = mapped_column(Integer)
+    amount: Mapped[int] = mapped_column(BigInteger)
     paid_at: Mapped[date] = mapped_column(Date)
     method: Mapped[str] = mapped_column(String(30), default="계좌이체")
     memo: Mapped[str] = mapped_column(String(300), default="")

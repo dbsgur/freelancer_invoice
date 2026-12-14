@@ -4,7 +4,7 @@ from typing import Literal
 from fastapi import APIRouter
 from pydantic import BaseModel
 
-from ..config import FREE_CLIENT_LIMIT
+from ..config import FREE_CLIENT_LIMIT, FREE_SPLIT_LIMIT
 from ..deps import DB, CurrentUser
 from ..schemas import UserOut
 
@@ -15,13 +15,20 @@ PLANS = [
         "id": "free",
         "name": "무료",
         "price_monthly": 0,
-        "features": [f"거래처 {FREE_CLIENT_LIMIT}곳", "견적서·계약서·청구서", "입금 기록"],
+        "client_limit": FREE_CLIENT_LIMIT,
+        "features": [
+            f"거래처 {FREE_CLIENT_LIMIT}곳",
+            "견적서·계약서·청구서·PDF",
+            f"착수금·잔금 {FREE_SPLIT_LIMIT}회 분할 청구",
+            "입금 기록·미수금 대시보드",
+        ],
     },
     {
         "id": "pro",
         "name": "프로",
         "price_monthly": 9900,
-        "features": ["거래처 무제한", "견적서·계약서·청구서", "입금 기록·미수금 대시보드", "우선 지원"],
+        "client_limit": None,
+        "features": ["거래처 무제한", "최대 12회 분할 청구", "무료 플랜의 모든 기능", "우선 지원"],
     },
 ]
 

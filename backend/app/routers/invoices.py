@@ -2,6 +2,7 @@ from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
+from ..config import today
 from ..deps import DB, CurrentUser, get_owned
 from ..models import Client, Contract, Invoice, Payment, Quote
 from ..numbering import next_number
@@ -10,14 +11,19 @@ from ..schemas import InvoiceIn, InvoiceOut, PaymentIn
 router = APIRouter(prefix="/api/invoices", tags=["invoices"])
 
 
-def _validate(db, body: InvoiceIn, user) -> None:
+def _validate(db, body: InvoiceIn, user, self_id: int | None = None) -> None:
     get_owned(db, Client, body.client_id, user)
+    for model, ref_id in ((Quote, body.quote_id), (Contract, body.contract_id)):
+        if ref_id is not None and get_owned(db, model, ref_id, user).client_id != body.client_id:
+            raise HTTPException(422, "연결한 견적서·계약서의 거래처가 청구서 거래처와 다릅니다.")
     if body.quote_id is not None:
-        get_owned(db, Quote, body.quote_id, user)
-    if body.contract_id is not None:
-        get_owned(db, Contract, body.contract_id, user)
-    if body.due_date < body.issue_date:
-        raise HTTPException(422, "지급 기한은 발행일 이후여야 합니다.")
+        quote = db.get(Quote, body.quote_id)
+        others = sum(i.amount for i in quote.invoices if i.id != self_id)
+        if others + body.amount > quote.total:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                f"견적서 금액을 넘겨 청구할 수 없습니다 (남은 금액 {max(quote.total - others, 0):,}원).",
+            )
 
 
 @router.get("", response_model=list[InvoiceOut])
@@ -51,7 +57,7 @@ def get_invoice(invoice_id: int, user: CurrentUser, db: DB):
 @router.put("/{invoice_id}", response_model=InvoiceOut)
 def update_invoice(invoice_id: int, body: InvoiceIn, user: CurrentUser, db: DB):
     invoice = get_owned(db, Invoice, invoice_id, user)
-    _validate(db, body, user)
+    _validate(db, body, user, self_id=invoice.id)
     if body.amount < invoice.paid_amount:
         raise HTTPException(status.HTTP_409_CONFLICT, "청구 금액이 이미 받은 금액보다 작을 수 없습니다.")
     for k, v in body.model_dump().items():
@@ -69,6 +75,8 @@ def delete_invoice(invoice_id: int, user: CurrentUser, db: DB):
 @router.post("/{invoice_id}/payments", response_model=InvoiceOut, status_code=201)
 def add_payment(invoice_id: int, body: PaymentIn, user: CurrentUser, db: DB):
     invoice = get_owned(db, Invoice, invoice_id, user)
+    if body.paid_at > today():
+        raise HTTPException(422, "아직 오지 않은 날짜로 입금을 기록할 수 없습니다.")
     if body.amount > invoice.balance:
         raise HTTPException(
             status.HTTP_409_CONFLICT, f"남은 금액({invoice.balance:,}원)보다 많이 입력할 수 없습니다."

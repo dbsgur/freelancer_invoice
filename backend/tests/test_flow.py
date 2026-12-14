@@ -16,7 +16,7 @@ def make_quote(c, h, client_id):
             "client_id": client_id,
             "title": "랜딩페이지 제작",
             "issue_date": date.today().isoformat(),
-            "apply_vat": True,
+            "tax_mode": "vat",
             "items": [
                 {"description": "디자인", "quantity": 1, "unit_price": 1_000_000},
                 {"description": "퍼블리싱", "quantity": 2, "unit_price": 500_000},
@@ -68,7 +68,7 @@ def test_quote_to_contract_and_invoice_and_payments(client):
     signed = client.patch(f"/api/contracts/{ct['id']}/status", json={"status": "signed"}, headers=h).json()
     assert signed["signed_at"] == date.today().isoformat()
 
-    inv = client.post(f"/api/quotes/{q['id']}/invoice", headers=h).json()
+    inv = client.post(f"/api/quotes/{q['id']}/invoice", headers=h).json()[0]
     assert inv["status"] == "unpaid" and inv["balance"] == 2_200_000
 
     r = client.post(

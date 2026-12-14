@@ -4,13 +4,15 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .config import CORS_ORIGINS
+from . import migrate
 from .db import Base, engine
 from .routers import auth, billing, clients, contracts, dashboard, invoices, quotes
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    # MVP: 시작 시 테이블 생성. 스키마가 바뀌기 시작하면 Alembic으로 전환.
+    # 새 테이블 생성 + 기존 DB에 필요한 변경 적용 (Alembic 도입 전까지)
+    migrate.run(engine)
     Base.metadata.create_all(engine)
     yield
 

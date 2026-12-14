@@ -4,6 +4,7 @@ from fastapi import APIRouter
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
+from ..config import today as kst_today
 from ..deps import DB, CurrentUser
 from ..models import Invoice, Quote
 from ..schemas import DashboardOut, InvoiceOut, MonthlyPoint
@@ -21,7 +22,7 @@ def _last_months(today: date, n: int) -> list[str]:
 
 @router.get("", response_model=DashboardOut)
 def dashboard(user: CurrentUser, db: DB):
-    today = date.today()
+    today = kst_today()
     invoices = db.scalars(
         select(Invoice)
         .where(Invoice.user_id == user.id)
