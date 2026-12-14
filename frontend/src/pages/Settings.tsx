@@ -1,9 +1,9 @@
-import { useState, type FormEvent } from 'react'
-import { get, post, put } from '../api'
+import { useRef, useState, type FormEvent } from 'react'
+import { del, get, post, put } from '../api'
 import { useAuth } from '../auth'
-import { ErrorBox, PageHead, useBusy } from '../components/ui'
+import { ErrorBox, PageHead, ProLock, useBusy } from '../components/ui'
 import { won } from '../format'
-import type { Plan, User } from '../types'
+import type { ContractTemplate, Plan, User } from '../types'
 import { useLoad } from '../useLoad'
 
 export default function Settings() {
@@ -46,6 +46,8 @@ export default function Settings() {
         <div className="row" style={{ marginTop: 16 }}><span className="spacer" /><button className="btn btn-primary">저장</button></div>
       </form>
 
+      <TemplateEditor isPro={user?.plan === 'pro'} />
+
       <div className="card card-pad">
         <div className="section-title"><h2>요금제</h2></div>
         <div className="plans">
@@ -75,5 +77,84 @@ export default function Settings() {
         <p className="muted small" style={{ marginTop: 14 }}>* 데모: 결제 연동 전이라 버튼을 누르면 바로 플랜이 바뀝니다.</p>
       </div>
     </>
+  )
+}
+
+/** 미리 보기용 예시 값 — 실제 계약서는 견적서 내용으로 채워진다. */
+const SAMPLE: Record<string, string> = {
+  의뢰인: '에이컴퍼니', 수급인: '스튜디오 하늘', 업무범위: '- 브랜드 로고 디자인 1식\n- 명함 디자인 2종',
+  계약금액: '총 3,300,000원 (부가세 포함)', 입금계좌: '국민 123456-00-123456 홍길동', 계약일: '2026. 12. 14.',
+  수급인사업자번호: '123-45-67890', 의뢰인연락처: '010-1234-5678 · client@example.com',
+}
+const ANY = /\{([^{}\n]{1,30})\}/g
+
+function TemplateEditor({ isPro }: { isPro: boolean }) {
+  const { data, setData } = useLoad(() => get<ContractTemplate>('/auth/me/contract-template'))
+  const [text, setText] = useState<string | null>(null)
+  const [preview, setPreview] = useState(false)
+  const area = useRef<HTMLTextAreaElement>(null)
+  const { busy, err, run } = useBusy()
+  const [saved, setSaved] = useState(false)
+  if (!data) return null
+  const value = text ?? data.template
+  const flash = () => { setSaved(true); setTimeout(() => setSaved(false), 2000) }
+  const unknown = [...new Set([...value.matchAll(ANY)].filter((m) => !(m[1] in data.placeholders)).map((m) => m[0]))]
+  const rendered = value.replace(ANY, (m, k: string) => SAMPLE[k] ?? m)
+
+  /** 치환자를 누르면 커서 자리에 넣는다. */
+  const insert = (key: string) => {
+    const el = area.current
+    const token = `{${key}}`
+    if (!el || !isPro) return
+    const [a, b] = [el.selectionStart ?? value.length, el.selectionEnd ?? value.length]
+    setText(value.slice(0, a) + token + value.slice(b))
+    requestAnimationFrame(() => { el.focus(); el.setSelectionRange(a + token.length, a + token.length) })
+  }
+
+  return (
+    <div className="card card-pad">
+      <div className="section-title">
+        <h2>계약서 기본 조항 <span className="pro-chip" style={{ marginLeft: 6 }}>PRO</span></h2>
+        {saved ? <span className="badge b-green">저장했습니다</span> : data.is_custom && <span className="badge b-blue">직접 편집함</span>}
+      </div>
+      {!isPro && data.has_saved && (
+        <div className="notice" style={{ marginBottom: 12 }}>
+          직접 고친 조항이 저장돼 있지만, 지금은 무료 플랜이라 <strong>새 계약서에는 기본 조항이 들어가요</strong>. 프로로 돌아오면 저장한 조항이 다시 적용됩니다.
+        </div>
+      )}
+      {!isPro && <div style={{ marginBottom: 12 }}><ProLock>검수 기간·무상 수정 횟수·저작권 조건을 내 방식대로 바꿔 두면, 견적서에서 만드는 모든 계약서에 적용돼요.</ProLock></div>}
+      <p className="muted small" style={{ margin: 0 }}>
+        치환자 — {isPro ? '누르면 커서 위치에 들어가요. ' : ''}견적서 내용으로 자동으로 채워지며, 이미 만든 계약서에는 적용되지 않아요.
+      </p>
+      <div className="placeholder-chips">
+        {Object.entries(data.placeholders).map(([k, v]) => (
+          <button type="button" key={k} className="btn btn-ghost btn-sm" title={v} onClick={() => insert(k)} disabled={!isPro}><code>{`{${k}}`}</code></button>
+        ))}
+      </div>
+      <div className="row" style={{ marginBottom: 8 }}>
+        <button type="button" className={`btn btn-sm ${!preview ? 'btn-primary' : 'btn-ghost'}`} onClick={() => setPreview(false)}>편집</button>
+        <button type="button" className={`btn btn-sm ${preview ? 'btn-primary' : 'btn-ghost'}`} onClick={() => setPreview(true)}>예시로 미리 보기</button>
+      </div>
+      {preview
+        ? <div className="tpl-preview">{rendered}</div>
+        : <textarea ref={area} className="input" rows={14} value={value} readOnly={!isPro} onChange={(e) => setText(e.target.value)} />}
+      {unknown.length > 0 && (
+        <div className="notice" style={{ marginTop: 8 }}>치환자가 아닌 중괄호: {unknown.join(' ')} — 계약서에 글자 그대로 찍혀요. 치환자 오타라면 위 목록의 이름과 똑같이 고쳐 주세요.</div>
+      )}
+      <ErrorBox msg={err} />
+      {isPro && (
+        <div className="row" style={{ marginTop: 12 }}>
+          <button className="btn btn-ghost" disabled={busy || (!data.has_saved && text === null)}
+            onClick={() => confirm('기본 조항으로 되돌릴까요?') && run(async () => { setData(await del<ContractTemplate>('/auth/me/contract-template')); setText(null); flash() })}>
+            기본값으로 되돌리기
+          </button>
+          <span className="spacer" />
+          <button className="btn btn-primary" disabled={busy || text === null || text === data.template}
+            onClick={() => run(async () => { setData(await put<ContractTemplate>('/auth/me/contract-template', { template: value })); setText(null); flash() })}>
+            조항 저장
+          </button>
+        </div>
+      )}
+    </div>
   )
 }

@@ -238,3 +238,33 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; line-height
   .auth-side { display: none; }
   .doc { padding: 24px; }
 }
+
+/* ---------- 고객 공개 페이지 ---------- */
+.public { min-height: 100vh; background: var(--bg); }
+.public-bar { display: flex; align-items: center; gap: 10px; padding: 14px 24px; background: var(--white); border-bottom: 1px solid var(--line); }
+.public-main { max-width: 920px; margin: 0 auto; padding: 28px 20px 64px; }
+.sign-form { margin-top: 16px; border: 2px solid var(--gold-500); }
+.preset-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
+.preset-chip { display: inline-flex; align-items: center; gap: 4px; padding: 4px 6px 4px 10px; border-radius: 999px; background: var(--blue-50); border: 1px solid var(--blue-100); font-size: 13px; }
+.preset-chip button { border: 0; background: none; cursor: pointer; color: var(--ink-3); font-size: 14px; line-height: 1; padding: 0 4px; }
+.reminder { display: flex; gap: 12px; align-items: center; padding: 12px 22px; border-top: 1px solid var(--line); }
+
+/* 전자 동의 기록 */
+.consent { margin-top: 28px; padding: 16px 18px; border: 1px solid var(--line); border-left: 3px solid var(--blue-600); border-radius: 10px; background: var(--blue-50); }
+.consent h3 { margin: 0 0 8px; font-size: 14px; }
+.consent table { width: 100%; font-size: 13px; }
+.consent th { width: 110px; text-align: left; color: var(--ink-3); font-weight: 500; padding: 3px 0; background: none; border: 0; }
+.consent td { padding: 3px 0; border: 0; }
+.consent p { margin: 8px 0 0; }
+.consent .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+.public-from { font-size: 12px; color: var(--ink-3); }
+.public-provider { font-weight: 700; font-size: 16px; color: var(--ink); }
+.activity { list-style: none; margin: 0; padding: 0; }
+.activity li { display: flex; gap: 10px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
+.activity li:first-child { border-top: 0; }
+.activity .msg { color: var(--ink-3); font-size: 13px; margin-top: 2px; white-space: pre-wrap; }
+.placeholder-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.tpl-preview { white-space: pre-wrap; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 14px; font-size: 13px; max-height: 360px; overflow: auto; }
+.consent-mark { color: var(--gold-600); font-size: 12px; font-weight: 600; }
+
+.notice-ok { background: var(--green-bg); color: var(--green); padding: 12px 14px; border-radius: 8px; font-size: 14px; border: 1px solid #bfe6d3; }

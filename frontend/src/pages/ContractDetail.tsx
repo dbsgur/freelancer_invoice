@@ -1,11 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { del, get, patch, put } from '../api'
 import { useAuth } from '../auth'
-import { CONTRACT_NEXT, CONTRACT_STATUS, ContractBadge, ErrorBox, Loading, PageHead, useBusy } from '../components/ui'
+import { CONTRACT_NEXT, CONTRACT_STATUS, ConsentRecord, ContractBadge, ErrorBox, fmtDateTime, Loading, PageHead, useBusy } from '../components/ui'
 import { fmtDate, won } from '../format'
 import type { Contract, ContractStatus } from '../types'
 import { useLoad } from '../useLoad'
+import ShareBox from '../components/ShareBox'
 
 export default function ContractDetail() {
   const { id } = useParams()
@@ -16,7 +17,14 @@ export default function ContractDetail() {
   const [msg, setMsg] = useState<string | null>(null)
   const { busy, err, run } = useBusy()
 
-  useEffect(() => { if (c) setDraft(c) }, [c])
+  // 공유 링크를 만들거나 끊어도 저장 안 한 초안은 지킨다 (공유 관련 필드만 갱신)
+  const keepDraft = useRef<Contract | null>(null)
+  useEffect(() => {
+    if (!c) return
+    const d = keepDraft.current
+    keepDraft.current = null
+    setDraft(d ? { ...d, share_token: c.share_token, status: c.status, shared_at: c.shared_at } : c)
+  }, [c])
 
   if (loading && !c) return <Loading />
   if (!c || !draft) return <ErrorBox msg={error} />
@@ -65,6 +73,9 @@ export default function ContractDetail() {
       {msg && <div className="notice no-print" style={{ marginBottom: 12 }}>{msg}</div>}
       <ErrorBox msg={err} />
       {c.quote_id && <p className="no-print small"><Link to={`/quotes/${c.quote_id}`}>← 원본 견적서 보기</Link></p>}
+      <ShareBox kind="contract" id={c.id} title={c.title} token={c.share_token} doneBy={c.signed_by} doneAt={c.signed_at_time}
+        disabled={c.status === 'cancelled' ? '해지된 계약서는 공유할 수 없어요.' : dirty ? '저장하지 않은 변경이 있어요. 먼저 저장한 뒤 공유하세요.' : undefined}
+        onChange={(u) => { if (dirty) keepDraft.current = draft; setData(u as Contract) }} />
 
       {!locked && (
         <div className="card card-pad no-print">
@@ -91,12 +102,32 @@ export default function ContractDetail() {
             {c.signed_at && <div className="muted">서명일 {fmtDate(c.signed_at)}</div>}
           </div>
         </div>
+        <div className="doc-parties">
+          <div>
+            <h3>갑 (의뢰인)</h3>
+            <div className="name">{c.client.company || c.client.name}</div>
+            <div className="muted small">
+              {c.client.company && <>담당 {c.client.name}<br /></>}
+              {c.client.business_number && <>사업자번호 {c.client.business_number}</>}
+            </div>
+          </div>
+          <div>
+            <h3>을 (수급인)</h3>
+            <div className="name">{user?.business_name || user?.name}</div>
+            <div className="muted small">
+              {user?.business_number && <>사업자번호 {user.business_number}<br /></>}
+              {user?.phone} {user?.email}
+            </div>
+          </div>
+        </div>
         <div className="doc-total"><span>계약 금액</span><strong>{won(draft.amount)}</strong></div>
         <div className="doc-body">{draft.body || <span className="muted">계약 조항을 입력하세요.</span>}</div>
         <div className="doc-sign">
-          <div><strong>갑</strong> {c.client.company || c.client.name}<br />(서명 또는 인)</div>
-          <div><strong>을</strong> {user?.business_name || user?.name}<br />(서명 또는 인)</div>
+          <div><strong>갑</strong> {c.client.company || c.client.name}<br />{c.signed_by ? `${c.signed_by} (전자 동의)` : '(서명 또는 인)'}</div>
+          <div><strong>을</strong> {user?.business_name || user?.name}<br />{c.shared_at ? `(공유 시 동의 · ${fmtDateTime(c.shared_at)})` : '(서명 또는 인)'}</div>
         </div>
+        <ConsentRecord action="서명" by={c.signed_by} at={c.signed_at_time} ip={c.signer_ip} version={c.signed_version ?? c.version}
+          providerName={user?.business_name || user?.name} sharedAt={c.shared_at} />
       </article>
       {!locked && <div className="no-print" style={{ marginTop: 16 }}><button className="btn btn-danger btn-sm" onClick={remove} disabled={busy}>계약서 삭제</button></div>}
     </>

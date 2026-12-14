@@ -1,8 +1,10 @@
-import { Navigate, Route, Routes } from 'react-router-dom'
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { useAuth } from './auth'
 import Layout from './components/Layout'
 import { Loading } from './components/ui'
 import AuthPage from './pages/AuthPage'
+import ClientDetail from './pages/ClientDetail'
+import { PublicContractPage, PublicQuotePage } from './pages/PublicDoc'
 import Clients from './pages/Clients'
 import ContractDetail from './pages/ContractDetail'
 import Contracts from './pages/Contracts'
@@ -16,6 +18,17 @@ import Settings from './pages/Settings'
 
 export default function App() {
   const { user, loading } = useAuth()
+  const { pathname } = useLocation()
+
+  // 고객 공유 링크는 로그인과 무관하게 연다
+  if (pathname.startsWith('/s/')) {
+    return (
+      <Routes>
+        <Route path="/s/q/:token" element={<PublicQuotePage />} />
+        <Route path="/s/c/:token" element={<PublicContractPage />} />
+      </Routes>
+    )
+  }
   if (loading) return <Loading />
 
   if (!user) {
@@ -32,6 +45,7 @@ export default function App() {
       <Route element={<Layout />}>
         <Route index element={<Dashboard />} />
         <Route path="clients" element={<Clients />} />
+        <Route path="clients/:id" element={<ClientDetail />} />
         <Route path="quotes" element={<Quotes />} />
         <Route path="quotes/new" element={<QuoteEdit />} />
         <Route path="quotes/:id" element={<QuoteDetail />} />

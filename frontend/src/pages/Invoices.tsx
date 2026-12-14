@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { get, post } from '../api'
+import { Link, useNavigate } from 'react-router-dom'
+import { download, get, post } from '../api'
+import { useAuth } from '../auth'
 import { Empty, ErrorBox, InvoiceBadge, Loading, Modal, PageHead, Progress, useBusy } from '../components/ui'
 import { addDaysISO, clientLabel, fmtDate, todayISO, won } from '../format'
-import type { Client, Invoice, InvoiceStatus } from '../types'
+import type { Client, Invoice, InvoiceStatus, TaxMode } from '../types'
 import { useLoad } from '../useLoad'
 
 const FILTERS: { key: 'all' | InvoiceStatus | 'open'; label: string }[] = [
@@ -18,7 +19,12 @@ export default function Invoices() {
   const { data, error, loading } = useLoad(() => get<Invoice[]>('/invoices'))
   const [filter, setFilter] = useState<(typeof FILTERS)[number]['key']>('open')
   const [open, setOpen] = useState(false)
+  const { user } = useAuth()
+  const csv = useBusy()
+  const year = Number(todayISO().slice(0, 4))
+  const [csvYear, setCsvYear] = useState(year)
 
+  const untagged = (data ?? []).filter((i) => !i.tax_mode)
   const rows = (data ?? []).filter((i) =>
     filter === 'all' ? true : filter === 'open' ? i.status !== 'paid' : i.status === filter,
   )
@@ -26,8 +32,32 @@ export default function Invoices() {
   return (
     <>
       <PageHead title="청구·입금" desc="청구서별로 입금을 기록하면 미수금과 연체가 자동으로 정리됩니다.">
+        {user?.plan === 'pro' ? (
+          <div className="row" style={{ gap: 6 }} title="입금일 기준 · 공급가액·부가세·원천징수 열 포함 · 엑셀에서 바로 열려요">
+            <select className="input" style={{ width: 110, height: 38 }} value={csvYear} disabled={csv.busy} aria-label="연도"
+              onChange={(e) => setCsvYear(Number(e.target.value))}>
+              {[year, year - 1, year - 2].map((y) => <option key={y} value={y}>{y}년</option>)}
+            </select>
+            <button className="btn btn-ghost" disabled={csv.busy}
+              onClick={() => csv.run(() => download(`/reports/income.csv?year=${csvYear}`, `${csvYear}_입금내역.csv`))}>
+              {csv.busy ? '만드는 중…' : '입금 내역 CSV 받기'}
+            </button>
+          </div>
+        ) : (
+          <Link to="/settings" className="btn btn-ghost" title="프로 플랜 기능">
+            종합소득세 자료 <span className="pro-chip">PRO</span>
+          </Link>
+        )}
         <button className="btn btn-primary" onClick={() => setOpen(true)}>+ 청구서</button>
       </PageHead>
+      <ErrorBox msg={csv.err} />
+      {user?.plan === 'pro' && untagged.length > 0 && (
+        <div className="notice" style={{ marginBottom: 14 }}>
+          세금 방식이 지정되지 않은 청구서가 {untagged.length}건 있어요. CSV에서 공급가액·원천징수 칸이 비게 됩니다 —{' '}
+          {untagged.slice(0, 5).map((i, k) => <span key={i.id}>{k > 0 && ', '}<Link to={`/invoices/${i.id}`}>{i.number}</Link></span>)}
+          {untagged.length > 5 && ` 외 ${untagged.length - 5}건`}
+        </div>
+      )}
       <div className="row" style={{ marginBottom: 14 }}>
         {FILTERS.map((f) => (
           <button key={f.key} className={`btn btn-sm ${filter === f.key ? 'btn-primary' : 'btn-ghost'}`} onClick={() => setFilter(f.key)}>
@@ -47,7 +77,7 @@ export default function Invoices() {
                 {rows.map((i) => (
                   <tr key={i.id} className="clickable" onClick={() => nav(`/invoices/${i.id}`)}>
                     <td className="mono">{i.number}</td>
-                    <td><div><strong>{clientLabel(i.client)}</strong></div><div className="muted small">{i.title}</div></td>
+                    <td><div><strong>{clientLabel(i.client)}</strong></div><div className="muted small">{i.title}{i.tax_mode === 'withholding' ? ' · 원천징수' : i.tax_mode === 'none' ? ' · 세금 없음' : !i.tax_mode ? ' · 세금 방식 미지정' : ''}</div></td>
                     <td>{fmtDate(i.due_date)}</td>
                     <td><InvoiceBadge s={i.status} /></td>
                     <td><Progress value={i.paid_amount} max={i.amount} /></td>
@@ -72,12 +102,13 @@ function NewInvoice({ onClose, onCreated }: { onClose: () => void; onCreated: (i
   const [amount, setAmount] = useState(0)
   const [issue, setIssue] = useState(todayISO())
   const [due, setDue] = useState(addDaysISO(todayISO(), 14))
+  const [taxMode, setTaxMode] = useState<TaxMode>('vat')
   const { busy, err, run } = useBusy()
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
     run(async () => onCreated(await post<Invoice>('/invoices', {
-      client_id: clientId || clients?.[0]?.id, title, amount, issue_date: issue, due_date: due,
+      client_id: clientId || clients?.[0]?.id, title, amount, issue_date: issue, due_date: due, tax_mode: taxMode,
     })))
   }
 
@@ -92,7 +123,18 @@ function NewInvoice({ onClose, onCreated }: { onClose: () => void; onCreated: (i
           </select>
         </div>
         <div className="field"><label>제목</label><input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="예: 착수금 (50%)" required /></div>
-        <div className="field"><label>청구 금액 (원, 부가세 포함)</label><input className="input" type="number" min={1} value={amount} onChange={(e) => setAmount(Number(e.target.value))} required /></div>
+        <div className="form-grid">
+          <div className="field"><label>세금 방식</label>
+            <select className="input" value={taxMode} onChange={(e) => setTaxMode(e.target.value as TaxMode)}>
+              <option value="vat">부가세 10% 포함</option>
+              <option value="withholding">원천징수 3.3% 뗀 금액</option>
+              <option value="none">세금 없음</option>
+            </select>
+          </div>
+          <div className="field"><label>{taxMode === 'withholding' ? '실제 받을 금액 (원)' : taxMode === 'vat' ? '청구 금액 (원, 부가세 포함)' : '청구 금액 (원)'}</label>
+            <input className="input" type="number" min={1} value={amount} onChange={(e) => setAmount(Number(e.target.value))} required /></div>
+        </div>
+        <p className="muted small" style={{ margin: 0 }}>세금 방식은 종합소득세 CSV에서 공급가액·부가세·원천징수세액을 나눠 적는 데 쓰여요.</p>
         <div className="form-grid">
           <div className="field"><label>발행일</label><input type="date" className="input" value={issue} onChange={(e) => setIssue(e.target.value)} /></div>
           <div className="field"><label>지급 기한</label><input type="date" className="input" min={issue} value={due} onChange={(e) => setDue(e.target.value)} /></div>

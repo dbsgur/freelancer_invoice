@@ -6,7 +6,7 @@ import { Empty, ErrorBox, Loading, Modal, PageHead, useBusy } from '../component
 import type { Client, Plan } from '../types'
 import { useLoad } from '../useLoad'
 
-const blank = { name: '', company: '', email: '', phone: '', memo: '' }
+const blank = { name: '', company: '', email: '', phone: '', business_number: '', memo: '' }
 
 export default function Clients() {
   const { user } = useAuth()
@@ -73,7 +73,7 @@ export default function Clients() {
               <tbody>
                 {data.map((c) => (
                   <tr key={c.id}>
-                    <td><strong>{c.name}</strong></td>
+                    <td><Link to={`/clients/${c.id}`}><strong>{c.name}</strong></Link></td>
                     <td>{c.company || <span className="muted">—</span>}</td>
                     <td className="small"><div>{c.email}</div><div className="muted">{c.phone}</div></td>
                     <td className="small muted" style={{ maxWidth: 260 }}>{c.memo}</td>
@@ -103,6 +103,8 @@ export default function Clients() {
               <div className="field"><label>회사명</label><input className="input" value={editing.company ?? ''} onChange={set('company')} /></div>
               <div className="field"><label>이메일</label><input className="input" type="email" value={editing.email ?? ''} onChange={set('email')} /></div>
               <div className="field"><label>전화번호</label><input className="input" value={editing.phone ?? ''} onChange={set('phone')} /></div>
+              <div className="field"><label>사업자등록번호</label><input className="input" value={editing.business_number ?? ''} onChange={set('business_number')} placeholder="000-00-00000" /></div>
+              <div className="field"><label>&nbsp;</label><div className="muted small" style={{ paddingTop: 10 }}>종합소득세 CSV의 거래처 사업자번호 열에 들어가요</div></div>
               <div className="field full"><label>메모</label><textarea className="input" rows={3} value={editing.memo ?? ''} onChange={set('memo')} /></div>
             </div>
             <div className="modal-actions">

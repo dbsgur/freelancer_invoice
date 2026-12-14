@@ -56,3 +56,20 @@ export const post = <T,>(p: string, json?: unknown) => api<T>(p, { method: 'POST
 export const put = <T,>(p: string, json: unknown) => api<T>(p, { method: 'PUT', json })
 export const patch = <T,>(p: string, json: unknown) => api<T>(p, { method: 'PATCH', json })
 export const del = <T = void,>(p: string) => api<T>(p, { method: 'DELETE' })
+
+/** 인증이 필요한 파일 다운로드 (CSV 등): fetch → blob → 저장 */
+export async function download(path: string, fallbackName: string) {
+  const token = tokenStore.get()
+  const res = await fetch(`/api${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} })
+  if (!res.ok) {
+    const data = await res.json().catch(() => null)
+    throw new ApiError(res.status, messageFrom(data, `다운로드 실패 (${res.status})`))
+  }
+  const cd = res.headers.get('Content-Disposition') ?? ''
+  const m = cd.match(/filename\*=UTF-8''([^;]+)/)
+  const name = m ? decodeURIComponent(m[1]) : fallbackName
+  const url = URL.createObjectURL(await res.blob())
+  const a = Object.assign(document.createElement('a'), { href: url, download: name })
+  a.click()
+  URL.revokeObjectURL(url)
+}

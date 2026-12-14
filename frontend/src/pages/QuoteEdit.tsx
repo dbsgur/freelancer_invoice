@@ -1,16 +1,19 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
-import { get, post, put } from '../api'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { ApiError, del, get, post, put } from '../api'
 import { ErrorBox, Loading, PageHead } from '../components/ui'
 import { addDaysISO, clientLabel, todayISO, won } from '../format'
 import { computeTax, TAX_MODES } from '../tax'
-import type { Client, Quote, QuoteItem, TaxMode } from '../types'
+import type { Client, Preset, Quote, QuoteItem, TaxMode } from '../types'
 
 const emptyItem = (): QuoteItem => ({ description: '', quantity: 1, unit_price: 0 })
 
 export default function QuoteEdit() {
   const { id } = useParams()
   const nav = useNavigate()
+  const [search] = useSearchParams()
+  const [presets, setPresets] = useState<Preset[]>([])
+  const [presetMsg, setPresetMsg] = useState<{ text: string; pro?: boolean } | null>(null)
   const [clients, setClients] = useState<Client[] | null>(null)
   const [clientId, setClientId] = useState<number | ''>('')
   const [title, setTitle] = useState('')
@@ -25,8 +28,10 @@ export default function QuoteEdit() {
   useEffect(() => {
     get<Client[]>('/clients').then((cs) => {
       setClients(cs)
-      if (!id && cs.length) setClientId((v) => v || cs[0].id)
+      const fromQuery = Number(search.get('client'))
+      if (!id && cs.length) setClientId((v) => v || (cs.some((c) => c.id === fromQuery) ? fromQuery : cs[0].id))
     }).catch((e) => setError(e.message))
+    get<Preset[]>('/presets').then(setPresets).catch(() => {})
     if (id) {
       get<Quote>(`/quotes/${id}`).then((q) => {
         setClientId(q.client.id)
@@ -38,10 +43,37 @@ export default function QuoteEdit() {
         setItems(q.items.map(({ description, quantity, unit_price }) => ({ description, quantity, unit_price })))
       }).catch((e) => setError(e.message))
     }
-  }, [id])
+  }, [id, search])
 
   const subtotal = items.reduce((s, i) => s + (i.quantity || 0) * (i.unit_price || 0), 0)
   const t = computeTax(subtotal, taxMode)
+
+  const addPreset = (p: Preset) =>
+    setItems((arr) => {
+      const blank = arr.findIndex((i) => !i.description.trim())
+      const item = { description: p.description, quantity: 1, unit_price: p.unit_price }
+      return blank >= 0 ? arr.map((it, i) => (i === blank ? item : it)) : [...arr, item]
+    })
+
+  const savePreset = async (it: QuoteItem) => {
+    setPresetMsg(null)
+    const name = it.description.trim()
+    const before = presets.find((p) => p.description === name)
+    try {
+      await post('/presets', { description: name, unit_price: it.unit_price })
+      setPresets(await get<Preset[]>('/presets'))
+      setPresetMsg({ text: before
+        ? (before.unit_price === it.unit_price ? `'${name}'은 이미 저장돼 있어요` : `'${name}' 단가를 ${won(before.unit_price)} → ${won(it.unit_price)}로 바꿨어요`)
+        : `'${name}' 저장됨` })
+    } catch (e) {
+      setPresetMsg({ text: e instanceof Error ? e.message : '저장 실패', pro: e instanceof ApiError && e.status === 402 })
+    }
+  }
+
+  const removePreset = async (p: Preset) => {
+    if (!confirm(`자주 쓰는 품목 '${p.description}'을 지울까요? 이미 만든 견적서에는 영향이 없어요.`)) return
+    try { await del(`/presets/${p.id}`); setPresets((ps) => ps.filter((x) => x.id !== p.id)) } catch { /* 무시 */ }
+  }
 
   const setItem = (idx: number, patch: Partial<QuoteItem>) =>
     setItems((arr) => arr.map((it, i) => (i === idx ? { ...it, ...patch } : it)))
@@ -113,12 +145,26 @@ export default function QuoteEdit() {
                 <td><input className="input" type="number" min={1} value={it.quantity} onChange={(e) => setItem(idx, { quantity: Number(e.target.value) })} /></td>
                 <td><input className="input" type="number" min={0} step={1000} value={it.unit_price} onChange={(e) => setItem(idx, { unit_price: Number(e.target.value) })} /></td>
                 <td className="num">{won(it.quantity * it.unit_price)}</td>
-                <td>{items.length > 1 && <button type="button" className="btn btn-link" onClick={() => setItems((a) => a.filter((_, i) => i !== idx))}>삭제</button>}</td>
+                <td style={{ whiteSpace: 'nowrap' }}>
+                  {it.description.trim() && <button type="button" className="btn btn-link" title="자주 쓰는 품목으로 저장" onClick={() => savePreset(it)}>☆ 저장</button>}{' '}
+                  {items.length > 1 && <button type="button" className="btn btn-link" onClick={() => setItems((a) => a.filter((_, i) => i !== idx))}>삭제</button>}
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
         <button type="button" className="btn btn-ghost btn-sm" style={{ marginTop: 10 }} onClick={() => setItems((a) => [...a, emptyItem()])}>+ 품목 추가</button>
+        <div className="preset-row">
+          <span className="muted small">자주 쓰는 품목</span>
+          {presets.length === 0 && <span className="muted small">— 품목 옆 ‘☆ 저장’을 누르면 다음 견적서에서 한 번에 넣을 수 있어요</span>}
+          {presets.map((p) => (
+            <span key={p.id} className="preset-chip">
+              <button type="button" style={{ color: 'var(--blue-700)', fontSize: 13, padding: 0 }} onClick={() => addPreset(p)}>{p.description} · {won(p.unit_price)}</button>
+              <button type="button" aria-label={`${p.description} 삭제`} title="삭제" onClick={() => removePreset(p)}>×</button>
+            </span>
+          ))}
+          {presetMsg && <span className="small muted">{presetMsg.text}{presetMsg.pro && <> <Link to="/settings" className="pro-chip" style={{ textDecoration: 'none' }}>PRO 업그레이드</Link></>}</span>}
+        </div>
         <div className="totals">
           <div><span className="muted">공급가액</span><span>{won(subtotal)}</span></div>
           {taxMode === 'vat' && <div><span className="muted">부가세</span><span>{won(t.vat)}</span></div>}

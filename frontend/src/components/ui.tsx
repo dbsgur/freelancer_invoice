@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { ReactNode } from 'react'
+import { Link } from 'react-router-dom'
 import type { ContractStatus, InvoiceStatus, QuoteStatus } from '../types'
 
 const QUOTE: Record<QuoteStatus, [string, string]> = {
@@ -107,4 +108,46 @@ export function useBusy() {
     }
   }
   return { busy, err, setErr, run }
+}
+
+/** 프로 전용 기능 앞에 붙는 금색 안내. */
+export function ProLock({ children }: { children: ReactNode }) {
+  return (
+    <div className="notice row">
+      <span className="pro-chip">PRO</span>
+      <span>{children}</span>
+      <span className="spacer" />
+      <Link to="/settings" className="btn btn-gold btn-sm">업그레이드</Link>
+    </div>
+  )
+}
+
+/** 서버 시각(UTC)을 한국 시간으로. 시간대 표기가 없는 값도 UTC로 본다. */
+export const fmtDateTime = (iso: string | null) => {
+  if (!iso) return '—'
+  const s = /[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? iso : `${iso}Z`
+  return new Date(s).toLocaleString('ko-KR', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Seoul' })
+}
+
+/** 전자 동의 기록: 누가·언제·어디서·어느 버전에 동의했는지. 문서 하단(인쇄 포함)에 붙인다. */
+export function ConsentRecord({ action, by, at, ip, version, providerName, sharedAt }: {
+  action: '승인' | '서명'; by: string | null; at: string | null; ip: string | null; version: string
+  providerName?: string; sharedAt?: string | null
+}) {
+  if (!by) return null
+  return (
+    <div className="consent">
+      <h3>전자 동의 기록</h3>
+      <table>
+        <tbody>
+          {providerName && sharedAt && <tr><th>을 (공급자)</th><td>{providerName} · 공유 시 동의 · {fmtDateTime(sharedAt)}</td></tr>}
+          <tr><th>{action}자</th><td>{by}</td></tr>
+          <tr><th>{action} 일시</th><td>{fmtDateTime(at)} (한국 시간)</td></tr>
+          <tr><th>접속 IP</th><td>{ip || '기록 없음'}</td></tr>
+          <tr><th>문서 버전</th><td className="mono">{version}</td></tr>
+        </tbody>
+      </table>
+      <p className="muted small">위 버전과 다른 내용은 {action}된 문서가 아닙니다. 버전은 문서 내용으로 계산한 고유값입니다.</p>
+    </div>
+  )
 }

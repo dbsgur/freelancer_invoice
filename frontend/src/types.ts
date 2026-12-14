@@ -9,7 +9,7 @@ export type User = {
   plan: 'free' | 'pro'
 }
 
-export type ClientBrief = { id: number; name: string; company: string }
+export type ClientBrief = { id: number; name: string; company: string; business_number?: string | null }
 export type Client = ClientBrief & { email: string; phone: string; memo: string }
 
 export type QuoteItem = { id?: number; description: string; quantity: number; unit_price: number }
@@ -31,6 +31,15 @@ export type Quote = {
   total: number
   invoiced_amount: number
   invoice_count: number
+  share_token: string | null
+  accepted_by: string | null
+  accepted_at: string | null
+  accepted_ip: string | null
+  accepted_version: string | null
+  change_request: string | null
+  change_requested_by: string | null
+  change_requested_at: string | null
+  version: string
 }
 
 export type TaxMode = 'vat' | 'withholding' | 'none'
@@ -47,6 +56,13 @@ export type Contract = {
   end_date: string | null
   status: ContractStatus
   signed_at: string | null
+  share_token: string | null
+  signed_by: string | null
+  signed_at_time: string | null
+  signer_ip: string | null
+  signed_version: string | null
+  shared_at: string | null
+  version: string
 }
 
 export type Payment = { id: number; amount: number; paid_at: string; method: string; memo: string }
@@ -66,6 +82,8 @@ export type Invoice = {
   paid_amount: number
   balance: number
   payments: Payment[]
+  tax_mode: TaxMode | null
+  reminded_at: string | null
 }
 
 export type Dashboard = {
@@ -80,3 +98,55 @@ export type Dashboard = {
 }
 
 export type Plan = { id: 'free' | 'pro'; name: string; price_monthly: number; client_limit: number | null; features: string[] }
+
+export type Preset = { id: number; description: string; unit_price: number }
+
+export type ClientSummary = {
+  client: Client
+  quotes: Quote[]
+  contracts: Contract[]
+  invoices: Invoice[]
+  invoiced: number
+  received: number
+  outstanding: number
+  avg_days_to_pay: number | null
+  avg_days_late: number | null
+}
+
+export type Reminder = {
+  invoice: Invoice
+  kind: 'overdue' | 'due_today' | 'due_soon'
+  days: number
+  email: string
+  subject: string
+  body: string
+}
+
+export type ContractTemplate = {
+  template: string
+  is_custom: boolean
+  has_saved: boolean
+  default: string
+  placeholders: Record<string, string>
+}
+
+export type Provider = { name: string; business_number: string; phone: string; email: string; bank_account: string }
+
+export type Activity = {
+  kind: 'quote_accepted' | 'contract_signed' | 'change_requested'
+  at: string
+  by: string
+  title: string
+  client: ClientBrief
+  quote_id: number | null
+  contract_id: number | null
+  invoice_id: number | null
+  message: string | null
+}
+
+export type PublicQuote = Omit<Quote, 'id' | 'items' | 'invoiced_amount' | 'invoice_count' | 'share_token' | 'change_request' | 'change_requested_by'> & {
+  items: QuoteItem[]
+  provider: Provider
+}
+
+export type PublicContract = Omit<Contract, 'id' | 'quote_id' | 'share_token'> & { provider: Provider }

@@ -30,7 +30,7 @@ export default function Contracts() {
                     <td><strong>{c.title}</strong></td>
                     <td>{clientLabel(c.client)}</td>
                     <td className="small">{c.start_date || c.end_date ? `${fmtDate(c.start_date)} ~ ${fmtDate(c.end_date)}` : <span className="muted">—</span>}</td>
-                    <td><ContractBadge s={c.status} /></td>
+                    <td><ContractBadge s={c.status} />{c.signed_by && <div className="consent-mark">✓ 고객 서명</div>}</td>
                     <td className="num"><strong>{won(c.amount)}</strong></td>
                   </tr>
                 ))}

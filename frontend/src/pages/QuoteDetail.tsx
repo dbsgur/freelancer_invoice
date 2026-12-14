@@ -2,11 +2,12 @@ import { useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { del, get, patch, post } from '../api'
 import { useAuth } from '../auth'
-import { ErrorBox, Loading, Modal, PageHead, QUOTE_NEXT, QUOTE_STATUS, QuoteBadge, useBusy } from '../components/ui'
+import { ConsentRecord, ErrorBox, Loading, Modal, fmtDateTime, PageHead, QUOTE_NEXT, QUOTE_STATUS, QuoteBadge, useBusy } from '../components/ui'
 import { fmtDate, won } from '../format'
 import { taxNote } from '../tax'
 import type { Contract, Invoice, Quote, QuoteStatus } from '../types'
 import { useLoad } from '../useLoad'
+import ShareBox from '../components/ShareBox'
 
 export default function QuoteDetail() {
   const { id } = useParams()
@@ -61,8 +62,21 @@ export default function QuoteDetail() {
         {q.status !== 'accepted' && <button className="btn btn-danger btn-sm" onClick={remove} disabled={busy}>삭제</button>}
       </div>
       <ErrorBox msg={err} />
+      {q.change_request && q.status !== 'accepted' && (
+        <div className="notice row no-print" style={{ marginBottom: 16, alignItems: 'flex-start' }}>
+          <div style={{ flex: 1 }}>
+            <strong>{q.change_requested_by}님의 수정 요청</strong> <span className="muted small">· {fmtDateTime(q.change_requested_at)}</span>
+            <div style={{ whiteSpace: 'pre-wrap', marginTop: 4 }}>{q.change_request}</div>
+            <div className="muted small" style={{ marginTop: 4 }}>견적서를 고쳐 저장하면 요청이 처리된 것으로 바뀌고, 고객은 같은 링크에서 새 내용을 보게 됩니다.</div>
+          </div>
+          <Link to={`/quotes/${q.id}/edit`} className="btn btn-primary btn-sm">견적서 고치기</Link>
+        </div>
+      )}
+      <ShareBox kind="quote" id={q.id} title={q.title} token={q.share_token} doneBy={q.accepted_by} doneAt={q.accepted_at}
+        disabled={q.status === 'rejected' ? '거절된 견적서는 공유할 수 없어요.' : undefined}
+        onChange={(u) => setData(u as Quote)} />
 
-      <article className="doc" style={{ marginTop: err ? 12 : 0 }}>
+      <article className="doc" style={{ marginTop: 16 }}>
         <div className="doc-head">
           <div>
             <h1>견 적 서</h1>
@@ -108,6 +122,7 @@ export default function QuoteDetail() {
         </div>
         {q.notes && <div style={{ marginTop: 28 }}><h3 style={{ marginBottom: 6 }}>비고</h3><div className="doc-body muted">{q.notes}</div></div>}
         {user?.bank_account && <div className="small muted" style={{ marginTop: 20 }}>입금 계좌: {user.bank_account}</div>}
+        <ConsentRecord action="승인" by={q.accepted_by} at={q.accepted_at} ip={q.accepted_ip} version={q.accepted_version ?? q.version} />
       </article>
 
       {splitOpen && (

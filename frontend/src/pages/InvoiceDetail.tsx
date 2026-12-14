@@ -1,10 +1,10 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { del, get, post } from '../api'
+import { del, get, post, put } from '../api'
 import { useAuth } from '../auth'
 import { ErrorBox, InvoiceBadge, Loading, PageHead, Progress, useBusy } from '../components/ui'
 import { clientLabel, fmtDate, todayISO, won } from '../format'
-import type { Invoice } from '../types'
+import type { Invoice, TaxMode } from '../types'
 import { useLoad } from '../useLoad'
 
 const METHODS = ['계좌이체', '카드', '현금', '기타']
@@ -42,12 +42,25 @@ export default function InvoiceDetail() {
     run(async () => { await del(`/invoices/${inv.id}`); nav('/invoices') })
   }
 
+  const setTaxMode = (tax_mode: TaxMode) => run(async () => setData(await put<Invoice>(`/invoices/${inv.id}`, {
+    client_id: inv.client.id, quote_id: inv.quote_id, contract_id: inv.contract_id, title: inv.title, amount: inv.amount,
+    issue_date: inv.issue_date, due_date: inv.due_date, memo: inv.memo, tax_mode,
+  })))
+
   const reminder = `안녕하세요, ${user?.business_name || user?.name}입니다.\n'${inv.title}' 건 청구 금액 ${won(inv.balance)}의 지급 기한(${fmtDate(inv.due_date)})을 안내드립니다.\n입금 계좌: ${user?.bank_account || '(설정에서 계좌를 입력하세요)'}\n확인 부탁드립니다. 감사합니다.`
 
   return (
     <>
       <PageHead title={inv.title} desc={`${inv.number} · ${clientLabel(inv.client)}`}>
         <InvoiceBadge s={inv.status} />
+        <select className="input no-print" style={{ width: 170, height: 38, borderColor: inv.tax_mode ? undefined : 'var(--red)' }}
+          value={inv.tax_mode ?? ''} disabled={busy} aria-label="세금 방식" title="종합소득세 CSV에서 공급가액·부가세·원천징수를 나누는 기준"
+          onChange={(e) => e.target.value && setTaxMode(e.target.value as TaxMode)}>
+          {!inv.tax_mode && <option value="">세금 방식 미지정</option>}
+          <option value="vat">부가세 포함</option>
+          <option value="withholding">원천징수 3.3%</option>
+          <option value="none">세금 없음</option>
+        </select>
         <button className="btn btn-ghost" onClick={() => window.print()}>청구서 PDF·인쇄</button>
         <button className="btn btn-danger" onClick={removeInvoice} disabled={busy}>삭제</button>
       </PageHead>

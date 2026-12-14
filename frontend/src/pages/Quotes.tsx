@@ -30,7 +30,7 @@ export default function Quotes() {
                     <td><strong>{q.title}</strong></td>
                     <td>{clientLabel(q.client)}</td>
                     <td>{fmtDate(q.issue_date)}</td>
-                    <td><QuoteBadge s={q.status} /></td>
+                    <td><QuoteBadge s={q.status} />{q.accepted_by && <div className="consent-mark">✓ 고객 승인</div>}{q.change_request && q.status !== 'accepted' && <div className="consent-mark">수정 요청</div>}</td>
                     <td className="num"><strong>{won(q.total)}</strong></td>
                   </tr>
                 ))}
