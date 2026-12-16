@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { del, get, post, put } from '../api'
 import { useAuth } from '../auth'
-import { Empty, ErrorBox, Loading, Modal, PageHead, useBusy } from '../components/ui'
+import { Empty, ErrorBox, ListFilter, Loading, Modal, PageHead, matches, useBusy } from '../components/ui'
 import type { Client, Plan } from '../types'
 import { useLoad } from '../useLoad'
 
@@ -16,6 +16,8 @@ export default function Clients() {
   const freeLimit = plans?.find((p) => p.id === 'free')?.client_limit
   const [formErr, setFormErr] = useState<string | null>(null)
   const [limitHit, setLimitHit] = useState<string | null>(null)
+  const [q, setQ] = useState('')
+  const rows = (data ?? []).filter((c) => matches(q, c.name, c.company, c.email, c.phone, c.memo, c.business_number))
   const { busy, run } = useBusy()
 
   const save = (e: FormEvent) => {
@@ -63,6 +65,7 @@ export default function Clients() {
         </div>
       )}
       <ErrorBox msg={error} />
+      {(data?.length ?? 0) > 3 && <ListFilter q={q} onQ={setQ} placeholder="이름·회사·연락처·메모 검색" />}
       <div className="card">
         {loading && !data ? <Loading /> : !data?.length ? (
           <Empty title="아직 거래처가 없어요" desc="첫 거래처를 등록하고 견적서를 만들어 보세요." />
@@ -71,7 +74,7 @@ export default function Clients() {
             <table>
               <thead><tr><th>이름</th><th>회사</th><th>연락처</th><th>메모</th><th /></tr></thead>
               <tbody>
-                {data.map((c) => (
+                {rows.map((c) => (
                   <tr key={c.id}>
                     <td><Link to={`/clients/${c.id}`}><strong>{c.name}</strong></Link></td>
                     <td>{c.company || <span className="muted">—</span>}</td>

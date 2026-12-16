@@ -17,7 +17,7 @@ const CONTRACT: Record<ContractStatus, [string, string]> = {
 }
 const INVOICE: Record<InvoiceStatus, [string, string]> = {
   unpaid: ['미입금', 'b-blue'],
-  partial: ['부분 입금', 'b-gold'],
+  partial: ['부분 입금', 'b-amber'],
   paid: ['입금 완료', 'b-green'],
   overdue: ['연체', 'b-red'],
 }
@@ -150,4 +150,29 @@ export function ConsentRecord({ action, by, at, ip, version, providerName, share
       <p className="muted small">위 버전과 다른 내용은 {action}된 문서가 아닙니다. 버전은 문서 내용으로 계산한 고유값입니다.</p>
     </div>
   )
+}
+
+/** 목록 위 검색창 + 상태 칩. 목록은 화면에서 거른다 (1인 사용자 규모). */
+export function ListFilter<K extends string>({ q, onQ, chips, value, onChange, placeholder }: {
+  q: string; onQ: (q: string) => void; placeholder: string
+  chips?: { key: K; label: string; count?: number }[]; value?: K; onChange?: (k: K) => void
+}) {
+  return (
+    <div className="row list-filter" style={{ marginBottom: 14 }}>
+      {chips?.map((c) => (
+        <button key={c.key} className={`btn btn-sm ${value === c.key ? 'btn-primary' : 'btn-ghost'}`} onClick={() => onChange?.(c.key)}>
+          {c.label}{c.count != null && <span className="chip-count">{c.count}</span>}
+        </button>
+      ))}
+      <span className="spacer" />
+      <input className="input" type="search" value={q} onChange={(e) => onQ(e.target.value)} placeholder={placeholder}
+        aria-label="검색" style={{ width: 240, height: 34 }} />
+    </div>
+  )
+}
+
+/** 공백으로 나눈 낱말이 모두 들어 있으면 통과 (대소문자 무시). */
+export const matches = (q: string, ...fields: (string | null | undefined)[]) => {
+  const hay = fields.filter(Boolean).join(' ').toLowerCase()
+  return q.trim().toLowerCase().split(/\s+/).every((w) => hay.includes(w))
 }

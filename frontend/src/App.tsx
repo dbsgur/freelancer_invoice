@@ -4,7 +4,7 @@ import Layout from './components/Layout'
 import { Loading } from './components/ui'
 import AuthPage from './pages/AuthPage'
 import ClientDetail from './pages/ClientDetail'
-import { PublicContractPage, PublicQuotePage } from './pages/PublicDoc'
+import { PublicContractPage, PublicInvoicePage, PublicQuotePage } from './pages/PublicDoc'
 import Clients from './pages/Clients'
 import ContractDetail from './pages/ContractDetail'
 import Contracts from './pages/Contracts'
@@ -26,6 +26,7 @@ export default function App() {
       <Routes>
         <Route path="/s/q/:token" element={<PublicQuotePage />} />
         <Route path="/s/c/:token" element={<PublicContractPage />} />
+        <Route path="/s/i/:token" element={<PublicInvoicePage />} />
       </Routes>
     )
   }

@@ -1,15 +1,23 @@
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { get, post } from '../api'
-import { ContractBadge, Empty, ErrorBox, Loading, Modal, PageHead, useBusy } from '../components/ui'
+import { CONTRACT_STATUS, ContractBadge, Empty, ErrorBox, ListFilter, Loading, Modal, PageHead, matches, useBusy } from '../components/ui'
 import { clientLabel, fmtDate, won } from '../format'
-import type { Client, Contract } from '../types'
+import type { Client, Contract, ContractStatus } from '../types'
 import { useLoad } from '../useLoad'
 
 export default function Contracts() {
   const nav = useNavigate()
   const { data, error, loading } = useLoad(() => get<Contract[]>('/contracts'))
   const [open, setOpen] = useState(false)
+  const [q, setQ] = useState('')
+  const [status, setStatus] = useState<'all' | ContractStatus>('all')
+  const all = data ?? []
+  const rows = all.filter((c) => (status === 'all' || c.status === status) && matches(q, c.title, c.client.name, c.client.company))
+  const chips = [
+    { key: 'all' as const, label: '전체', count: all.length },
+    ...(['draft', 'sent', 'signed', 'cancelled'] as ContractStatus[]).map((s) => ({ key: s, label: CONTRACT_STATUS[s][0], count: all.filter((c) => c.status === s).length })),
+  ]
 
   return (
     <>
@@ -17,15 +25,18 @@ export default function Contracts() {
         <button className="btn btn-primary" onClick={() => setOpen(true)}>+ 빈 계약서</button>
       </PageHead>
       <ErrorBox msg={error} />
+      {!!all.length && <ListFilter q={q} onQ={setQ} chips={chips} value={status} onChange={setStatus} placeholder="제목·거래처 검색" />}
       <div className="card">
-        {loading && !data ? <Loading /> : !data?.length ? (
+        {loading && !data ? <Loading /> : !all.length ? (
           <Empty title="아직 계약서가 없어요" desc="견적서 화면의 '계약서 만들기'를 누르면 표준 조항이 채워진 계약서가 생성됩니다." />
+        ) : !rows.length ? (
+          <Empty title="조건에 맞는 계약서가 없어요" desc="검색어나 상태를 바꿔 보세요." />
         ) : (
           <div className="table-wrap">
             <table>
               <thead><tr><th>제목</th><th>거래처</th><th>기간</th><th>상태</th><th className="num">계약 금액</th></tr></thead>
               <tbody>
-                {data.map((c) => (
+                {rows.map((c) => (
                   <tr key={c.id} className="clickable" onClick={() => nav(`/contracts/${c.id}`)}>
                     <td><strong>{c.title}</strong></td>
                     <td>{clientLabel(c.client)}</td>

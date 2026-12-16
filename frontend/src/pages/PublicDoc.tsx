@@ -4,7 +4,7 @@ import { ApiError, get, post } from '../api'
 import { ConsentRecord, ErrorBox, Loading, fmtDateTime, useBusy } from '../components/ui'
 import { fmtDate, todayISO, won } from '../format'
 import { taxNote } from '../tax'
-import type { Provider, PublicContract, PublicQuote } from '../types'
+import type { Provider, PublicContract, PublicInvoice, PublicQuote } from '../types'
 import { useLoad } from '../useLoad'
 
 /** 고객용 공개 페이지 — 로그인 없이 공유 링크로 연다. */
@@ -208,5 +208,92 @@ export function PublicContractPage() {
       )}
       {c.status === 'cancelled' && <div className="error" style={{ marginTop: 16 }}>해지된 계약서입니다.</div>}
     </Shell>
+  )
+}
+
+export function PublicInvoicePage() {
+  const { token } = useParams()
+  const { data: inv, setData, error, loading } = useLoad(() => get<PublicInvoice>(`/public/invoices/${token}`), [token])
+  const [copied, setCopied] = useState(false)
+  if (loading && !inv) return <Shell><Loading /></Shell>
+  if (!inv) return <Shell><ErrorBox msg={error} /></Shell>
+  const account = inv.provider.bank_account
+  const copy = async () => { await navigator.clipboard.writeText(account); setCopied(true); setTimeout(() => setCopied(false), 1500) }
+  const overdue = inv.status === 'overdue'
+  return (
+    <Shell provider={inv.provider}>
+      {inv.balance <= 0 && <div className="notice-ok no-print" style={{ marginBottom: 16 }}>✓ 입금이 모두 확인된 청구서입니다. 감사합니다.</div>}
+      {inv.pending_claim && inv.balance > 0 && (
+        <div className="notice-ok no-print" style={{ marginBottom: 16 }}>
+          ✓ {fmtDateTime(inv.pending_claim.created_at)}에 입금 알림({won(inv.pending_claim.amount)}, 입금자 {inv.pending_claim.payer_name})을 보냈어요. 공급자가 통장에서 확인하면 반영됩니다.
+        </div>
+      )}
+      <article className="doc">
+        <div className="doc-head">
+          <div><h1>청 구 서</h1><div className="doc-no">No. {inv.number}</div></div>
+          <div className="right small">
+            <div>발행일 {fmtDate(inv.issue_date)}</div>
+            <div className={overdue ? 'expired-mark' : ''}><strong>지급 기한 {fmtDate(inv.due_date)}</strong>{overdue && ' (지남)'}</div>
+          </div>
+        </div>
+        <div className="doc-parties">
+          <div><h3>수신</h3><div className="name">{inv.client.company || inv.client.name} 귀하</div></div>
+          <ProviderBox p={inv.provider} />
+        </div>
+        <div className="doc-total"><span>{inv.title}{inv.tax_mode && <span className="muted small"> ({taxNote(inv.tax_mode)})</span>}</span><strong>{won(inv.amount)}</strong></div>
+        <div className="totals">
+          <div><span className="muted">청구 금액</span><span>{won(inv.amount)}</span></div>
+          {inv.paid_amount > 0 && <div><span className="muted">입금 확인</span><span>−{won(inv.paid_amount)}</span></div>}
+          <div className="grand"><span>남은 금액</span><span>{won(inv.balance)}</span></div>
+        </div>
+        {account && inv.balance > 0 && (
+          <div className="card card-pad row" style={{ marginTop: 20, background: 'var(--blue-50)' }}>
+            <div><div className="muted small">입금 계좌</div><strong style={{ fontSize: 17 }}>{account}</strong></div>
+            <span className="spacer" />
+            <button className="btn btn-primary btn-sm no-print" onClick={copy}>{copied ? '복사됨' : '계좌 복사'}</button>
+          </div>
+        )}
+        {inv.memo && <div style={{ marginTop: 20 }}><h3 style={{ marginBottom: 6 }}>메모</h3><div className="doc-body muted">{inv.memo}</div></div>}
+      </article>
+      {inv.balance > 0 && !inv.pending_claim && inv.last_dismissed && (
+        <div className="error no-print" style={{ marginTop: 16 }}>
+          {fmtDateTime(inv.last_dismissed.created_at)}에 보내신 입금 알림({won(inv.last_dismissed.amount)}, 입금자 {inv.last_dismissed.payer_name})을
+          공급자가 통장에서 찾지 못했어요{inv.last_dismissed.note ? ` — “${inv.last_dismissed.note}”` : ''}. 입금자명과 날짜를 확인해 다시 알려주세요.
+        </div>
+      )}
+      {inv.balance > 0 && !inv.pending_claim && <ClaimForm token={token!} inv={inv} onSent={setData} />}
+    </Shell>
+  )
+}
+
+function ClaimForm({ token, inv, onSent }: { token: string; inv: PublicInvoice; onSent: (i: PublicInvoice) => void }) {
+  const [open, setOpen] = useState(false)
+  const [payer, setPayer] = useState('')
+  const [amount, setAmount] = useState(inv.balance)
+  const [paidOn, setPaidOn] = useState(todayISO())
+  const { busy, err, run } = useBusy()
+  if (!open) {
+    return (
+      <div className="card card-pad row no-print" style={{ marginTop: 16 }}>
+        <span className="muted small">입금하셨나요? 알려주시면 공급자가 바로 확인합니다.</span>
+        <span className="spacer" />
+        <button className="btn btn-primary" onClick={() => setOpen(true)}>입금했어요</button>
+      </div>
+    )
+  }
+  return (
+    <form className="card card-pad no-print sign-form" style={{ marginTop: 16 }}
+      onSubmit={(e) => { e.preventDefault(); run(async () => onSent(await post<PublicInvoice>(`/public/invoices/${token}/claim`, { payer_name: payer, amount, paid_on: paidOn }))) }}>
+      <h2>입금 알리기</h2>
+      <div className="form-grid">
+        <div className="field"><label htmlFor="payer">입금자명 (통장에 찍힌 이름)</label><input id="payer" className="input" value={payer} onChange={(e) => setPayer(e.target.value)} required maxLength={100} /></div>
+        <div className="field"><label htmlFor="paid-on">입금한 날</label><input id="paid-on" type="date" className="input" min={inv.issue_date} max={todayISO()} value={paidOn} onChange={(e) => setPaidOn(e.target.value)} required /></div>
+        <div className="field"><label htmlFor="amt">금액 (원)</label><input id="amt" type="number" className="input" min={1} max={inv.balance} value={amount} onChange={(e) => setAmount(Number(e.target.value))} required /></div>
+      </div>
+      <div className="row" style={{ marginTop: 12 }}><span className="spacer" />
+        <button type="button" className="btn btn-ghost" onClick={() => setOpen(false)}>취소</button>
+        <button className="btn btn-primary" disabled={busy || !payer.trim() || amount < 1}>{busy ? '보내는 중…' : '알리기'}</button></div>
+      <ErrorBox msg={err} />
+    </form>
   )
 }

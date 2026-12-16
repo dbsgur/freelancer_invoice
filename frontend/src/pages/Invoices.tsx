@@ -1,46 +1,59 @@
 import { useState, type FormEvent } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
-import { download, get, post } from '../api'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { del, download, get, post, put } from '../api'
+import RecurringModal, { titleFor } from '../components/RecurringModal'
 import { useAuth } from '../auth'
-import { Empty, ErrorBox, InvoiceBadge, Loading, Modal, PageHead, Progress, useBusy } from '../components/ui'
+import { Empty, ErrorBox, InvoiceBadge, ListFilter, Loading, Modal, PageHead, Progress, matches, useBusy } from '../components/ui'
 import { addDaysISO, clientLabel, fmtDate, todayISO, won } from '../format'
-import type { Client, Invoice, InvoiceStatus, TaxMode } from '../types'
+import type { Client, Invoice, InvoiceStatus, Recurring, TaxMode } from '../types'
 import { useLoad } from '../useLoad'
 
-const FILTERS: { key: 'all' | InvoiceStatus | 'open'; label: string }[] = [
-  { key: 'all', label: '전체' },
-  { key: 'open', label: '받을 돈' },
-  { key: 'overdue', label: '연체' },
-  { key: 'paid', label: '입금 완료' },
+type FilterKey = 'all' | InvoiceStatus | 'open' | 'no_tax_invoice'
+const FILTERS: { key: FilterKey; label: string; test: (i: Invoice) => boolean }[] = [
+  { key: 'open', label: '받을 돈', test: (i) => i.status !== 'paid' },
+  { key: 'overdue', label: '연체', test: (i) => i.status === 'overdue' },
+  { key: 'paid', label: '입금 완료', test: (i) => i.status === 'paid' },
+  { key: 'no_tax_invoice', label: '세금계산서 미발행', test: (i) => i.tax_mode === 'vat' && !i.tax_invoice_issued_on },
+  { key: 'all', label: '전체', test: () => true },
 ]
 
 export default function Invoices() {
   const nav = useNavigate()
   const { data, error, loading } = useLoad(() => get<Invoice[]>('/invoices'))
-  const [filter, setFilter] = useState<(typeof FILTERS)[number]['key']>('open')
+  const [filter, setFilter] = useState<FilterKey>('open')
+  const [q, setQ] = useState('')
+  const [params, setParams] = useSearchParams()
+  const showRecurring = params.get('view') === 'recurring'
+  const { data: rules, reload: reloadRules } = useLoad(() => get<Recurring[]>('/recurring'))
   const [open, setOpen] = useState(false)
   const { user } = useAuth()
   const csv = useBusy()
   const year = Number(todayISO().slice(0, 4))
-  const [csvYear, setCsvYear] = useState(year)
+  const [report, setReport] = useState(`income-${year}`)
+  const reports = [year, year - 1].flatMap((y) => [
+    { id: `income-${y}`, label: `${y}년 입금 내역 (종합소득세)`, url: `/reports/income.csv?year=${y}`, file: `${y}_입금내역.csv` },
+    { id: `vat2-${y}`, label: `${y}년 2기 부가세 (7~12월)`, url: `/reports/vat.csv?year=${y}&half=2`, file: `${y}_2기_부가세.csv` },
+    { id: `vat1-${y}`, label: `${y}년 1기 부가세 (1~6월)`, url: `/reports/vat.csv?year=${y}&half=1`, file: `${y}_1기_부가세.csv` },
+  ])
 
   const untagged = (data ?? []).filter((i) => !i.tax_mode)
-  const rows = (data ?? []).filter((i) =>
-    filter === 'all' ? true : filter === 'open' ? i.status !== 'paid' : i.status === filter,
-  )
+  const all = data ?? []
+  const rows = all.filter((i) => FILTERS.find((f) => f.key === filter)!.test(i) && matches(q, i.number, i.title, i.client.name, i.client.company))
+  const chips = FILTERS.filter((f) => f.key !== 'no_tax_invoice' || all.some((i) => i.tax_mode === 'vat'))
+    .map((f) => ({ key: f.key, label: f.label, count: all.filter(f.test).length }))
 
   return (
     <>
       <PageHead title="청구·입금" desc="청구서별로 입금을 기록하면 미수금과 연체가 자동으로 정리됩니다.">
         {user?.plan === 'pro' ? (
-          <div className="row" style={{ gap: 6 }} title="입금일 기준 · 공급가액·부가세·원천징수 열 포함 · 엑셀에서 바로 열려요">
-            <select className="input" style={{ width: 110, height: 38 }} value={csvYear} disabled={csv.busy} aria-label="연도"
-              onChange={(e) => setCsvYear(Number(e.target.value))}>
-              {[year, year - 1, year - 2].map((y) => <option key={y} value={y}>{y}년</option>)}
+          <div className="row" style={{ gap: 6 }} title="엑셀에서 바로 열려요 · 입금 내역은 입금일, 부가세는 발행일 기준">
+            <select className="input" style={{ width: 240, height: 38 }} value={report} disabled={csv.busy} aria-label="세금 자료"
+              onChange={(e) => setReport(e.target.value)}>
+              {reports.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
             </select>
             <button className="btn btn-ghost" disabled={csv.busy}
-              onClick={() => csv.run(() => download(`/reports/income.csv?year=${csvYear}`, `${csvYear}_입금내역.csv`))}>
-              {csv.busy ? '만드는 중…' : '입금 내역 CSV 받기'}
+              onClick={() => { const r = reports.find((x) => x.id === report)!; csv.run(() => download(r.url, r.file)) }}>
+              {csv.busy ? '만드는 중…' : 'CSV 받기'}
             </button>
           </div>
         ) : (
@@ -58,13 +71,16 @@ export default function Invoices() {
           {untagged.length > 5 && ` 외 ${untagged.length - 5}건`}
         </div>
       )}
-      <div className="row" style={{ marginBottom: 14 }}>
-        {FILTERS.map((f) => (
-          <button key={f.key} className={`btn btn-sm ${filter === f.key ? 'btn-primary' : 'btn-ghost'}`} onClick={() => setFilter(f.key)}>
-            {f.label}
-          </button>
-        ))}
-      </div>
+      {!!rules?.length && (
+        <div className="card recurring-strip">
+          <strong>정기 청구 {rules.filter((r) => !r.paused).length}건</strong>
+          <span className="muted small">{rules.filter((r) => !r.paused).map((r) => `${clientLabel(r.client)} 매달 ${won(r.amount)}`).slice(0, 3).join(' · ')}</span>
+          <span className="spacer" />
+          <button className="btn btn-ghost btn-sm" onClick={() => setParams(showRecurring ? {} : { view: 'recurring' })}>{showRecurring ? '닫기' : '관리'}</button>
+        </div>
+      )}
+      {showRecurring && rules && <RecurringPanel rules={rules} isPro={user?.plan === 'pro'} onChange={reloadRules} />}
+      <ListFilter q={q} onQ={setQ} chips={chips} value={filter} onChange={setFilter} placeholder="번호·제목·거래처 검색" />
       <ErrorBox msg={error} />
       <div className="card">
         {loading && !data ? <Loading /> : !rows.length ? (
@@ -77,9 +93,9 @@ export default function Invoices() {
                 {rows.map((i) => (
                   <tr key={i.id} className="clickable" onClick={() => nav(`/invoices/${i.id}`)}>
                     <td className="mono">{i.number}</td>
-                    <td><div><strong>{clientLabel(i.client)}</strong></div><div className="muted small">{i.title}{i.tax_mode === 'withholding' ? ' · 원천징수' : i.tax_mode === 'none' ? ' · 세금 없음' : !i.tax_mode ? ' · 세금 방식 미지정' : ''}</div></td>
+                    <td><div><strong>{clientLabel(i.client)}</strong></div><div className="muted small">{i.title}{i.recurring_id && ` · 정기 ${i.period ?? ''}`}{i.tax_mode === 'withholding' ? ' · 원천징수' : i.tax_mode === 'none' ? ' · 세금 없음' : !i.tax_mode ? ' · 세금 방식 미지정' : ''}</div></td>
                     <td>{fmtDate(i.due_date)}</td>
-                    <td><InvoiceBadge s={i.status} /></td>
+                    <td><InvoiceBadge s={i.status} />{i.pending_claim && <div className="attn-mark">입금 알림 · 확인 필요</div>}</td>
                     <td><Progress value={i.paid_amount} max={i.amount} /></td>
                     <td className="num">{won(i.amount)}</td>
                     <td className="num"><strong>{won(i.balance)}</strong></td>
@@ -145,5 +161,51 @@ function NewInvoice({ onClose, onCreated }: { onClose: () => void; onCreated: (i
         </div>
       </form>
     </Modal>
+  )
+}
+
+function RecurringPanel({ rules, isPro, onChange }: { rules: Recurring[]; isPro: boolean; onChange: () => void }) {
+  const [editing, setEditing] = useState<Recurring | null>(null)
+  const { busy, err, run } = useBusy()
+  const body = (r: Recurring) => ({
+    client_id: r.client.id, title: r.title, amount: r.amount, tax_mode: r.tax_mode, memo: r.memo, day_of_month: r.day_of_month,
+    due_days: r.due_days, start_month: r.start_month, end_month: r.end_month, paused: r.paused,
+  })
+  const togglePause = (r: Recurring) => run(async () => { await put(`/recurring/${r.id}`, { ...body(r), paused: !r.paused }); onChange() })
+  const end = (r: Recurring) => {
+    if (!confirm(`'${r.title}' 정기 청구를 끝낼까요? 이미 만든 청구서 ${r.invoice_count}장은 그대로 남아요.`)) return
+    run(async () => { await del(`/recurring/${r.id}`); onChange() })
+  }
+  return (
+    <div className="card" style={{ marginBottom: 14 }}>
+      <ErrorBox msg={err} />
+      {!isPro && <div className="notice" style={{ margin: 12 }}>무료 플랜에서는 새 회차가 만들어지지 않아요. 일시정지·종료만 할 수 있어요. <Link to="/settings">프로로 →</Link></div>}
+      <table>
+        <thead><tr><th>제목</th><th>거래처</th><th>주기</th><th>기간</th><th className="num">금액</th><th>만든 회차</th><th /></tr></thead>
+        <tbody>
+          {rules.map((r) => (
+            <tr key={r.id} style={r.paused ? { opacity: 0.55 } : undefined}>
+              <td><strong title={`원문: ${r.title}`}>{titleFor(r.title, todayISO().slice(0, 7))}</strong>
+                {r.title.includes('{') && <span className="muted small"> (이번 달 기준)</span>}{r.paused && <span className="badge" style={{ marginLeft: 6 }}>일시정지</span>}</td>
+              <td>{clientLabel(r.client)}</td>
+              <td className="small">매월 {r.day_of_month >= 31 ? '말일' : `${r.day_of_month}일`} · 기한 +{r.due_days}일</td>
+              <td className="small">{r.start_month} ~ {r.end_month ?? '계속'}</td>
+              <td className="num">{won(r.amount)}</td>
+              <td className="small">{r.invoice_count}장{r.last_period && <span className="muted"> · 최근 {r.last_period}</span>}
+                {r.skipped_periods.map((p) => (
+                  <div key={p} className="muted">건너뜀 {p} <button className="btn btn-link small" disabled={busy} title="이 달을 다시 '만들 차례'로"
+                    onClick={() => run(async () => { await post(`/recurring/${r.id}/unskip`, { period: p }); onChange() })}>다시 만들기</button></div>
+                ))}</td>
+              <td className="right row-actions">
+                {isPro && <button className="btn btn-link small" onClick={() => setEditing(r)} disabled={busy}>수정</button>}
+                <button className="btn btn-link small" onClick={() => togglePause(r)} disabled={busy}>{r.paused ? '다시 시작' : '일시정지'}</button>
+                <button className="btn btn-link small" onClick={() => end(r)} disabled={busy}>끝내기</button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {editing && <RecurringModal rule={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); onChange() }} />}
+    </div>
   )
 }

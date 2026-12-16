@@ -68,7 +68,8 @@ export default function ContractDetail() {
           </select>
         )}
         {!locked && <button className="btn btn-primary" onClick={save} disabled={!dirty || busy}>저장</button>}
-        <button className="btn btn-ghost" onClick={() => window.print()}>PDF 저장·인쇄</button>
+        <button className="btn btn-ghost" onClick={() => window.print()} disabled={dirty}
+          title={dirty ? '저장하지 않은 내용은 인쇄할 수 없어요. 먼저 저장하세요.' : undefined}>PDF 저장·인쇄</button>
       </PageHead>
       {msg && <div className="notice no-print" style={{ marginBottom: 12 }}>{msg}</div>}
       <ErrorBox msg={err} />

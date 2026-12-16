@@ -56,8 +56,9 @@ export default function QuoteDetail() {
         </span>
         <span className="spacer" />
         <button className="btn btn-primary btn-sm" onClick={toContract} disabled={busy || !convertible}>계약서 만들기</button>
-        <button className="btn btn-primary btn-sm" onClick={() => setSplitOpen(true)} disabled={busy || !convertible || remaining <= 0}>
-          {remaining <= 0 ? '전액 청구됨' : '청구서 만들기'}
+        <button className="btn btn-primary btn-sm" onClick={() => setSplitOpen(true)} disabled={busy || !convertible || remaining <= 0}
+          title={q.total <= 0 ? '금액이 0원인 견적서는 청구할 수 없어요' : undefined}>
+          {q.total <= 0 ? '0원 견적서' : remaining <= 0 ? '전액 청구됨' : '청구서 만들기'}
         </button>
         {q.status !== 'accepted' && <button className="btn btn-danger btn-sm" onClick={remove} disabled={busy}>삭제</button>}
       </div>

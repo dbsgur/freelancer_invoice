@@ -1,5 +1,8 @@
-import { NavLink, Outlet } from 'react-router-dom'
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
+import { get } from '../api'
 import { useAuth } from '../auth'
+import type { Client, Plan } from '../types'
+import { useLoad } from '../useLoad'
 import { IconContract, IconHome, IconQuote, IconSettings, IconUsers, IconWallet } from './Icons'
 
 const NAV = [
@@ -32,12 +35,31 @@ export default function Layout() {
             {user?.plan === 'pro' && <span className="pro-chip">PRO</span>}
           </div>
           <div className="muted small">{user?.email}</div>
+          {user?.plan === 'free' && <Usage />}
           <button onClick={logout}>로그아웃</button>
         </div>
       </aside>
       <main className="main">
         <Outlet />
       </main>
+    </div>
+  )
+}
+
+/** 무료 한도를 막히기 전에 보여준다: 거래처 2/3 — 1곳 남으면 금색 업그레이드 링크. */
+function Usage() {
+  const { pathname } = useLocation()
+  const { data: clients } = useLoad(() => get<Client[]>('/clients'), [pathname])
+  const { data: plans } = useLoad(() => get<Plan[]>('/billing/plans'))
+  const limit = plans?.find((p) => p.id === 'free')?.client_limit
+  if (!clients || !limit) return null
+  const used = clients.length
+  const left = limit - used
+  return (
+    <div className="usage">
+      무료 · 거래처 {used}/{limit}
+      <div className="bar"><span className={left <= 1 ? 'full' : ''} style={{ width: `${Math.min(used / limit, 1) * 100}%` }} /></div>
+      {left <= 1 && <div style={{ marginTop: 6 }}>{left <= 0 ? '한도에 닿았어요' : '1곳 남았어요'} · <Link to="/settings">프로로 무제한 →</Link></div>}
     </div>
   )
 }
