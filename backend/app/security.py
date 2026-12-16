@@ -32,7 +32,7 @@ def create_token(user_id: int) -> str:
 
 def decode_token(token: str) -> int | None:
     try:
-        payload = jwt.decode(token, SECRET_KEY, algorithms=["HS256"])
+        payload = jwt.decode(token, SECRET_KEY, algorithms=["HS256"], options={"require": ["exp", "sub"]})
         return int(payload["sub"])
     except (jwt.PyJWTError, KeyError, ValueError):
         return None

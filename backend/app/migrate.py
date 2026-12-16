@@ -80,11 +80,25 @@ def run(engine: Engine, metadata: MetaData | None = None) -> list[str]:
                 ))
 
         # 공유 토큰 유니크 (SQLite는 ADD COLUMN에 UNIQUE를 못 붙이므로 인덱스로)
-        for table in ("quotes", "contracts"):
+        for table in ("quotes", "contracts", "invoices"):
             if "share_token" in _columns(inspect(conn), table):
                 conn.execute(text(
                     f"CREATE UNIQUE INDEX IF NOT EXISTS uq_{table}_share_token ON {table} (share_token)"
                 ))
+
+        # 정기 청구 회차 유일 (NULL 끼리는 겹쳐도 됨)
+        if {"recurring_id", "period"} <= _columns(inspect(conn), "invoices"):
+            conn.execute(text(
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_invoices_recurring_period ON invoices (recurring_id, period)"
+            ))
+
+        # 발송 시각이 생기기 전 '발송' 견적서: 만든 시각으로 (후속 연락 기준)
+        if "sent_at" in _columns(inspect(conn), "quotes"):
+            n = conn.execute(text(
+                "UPDATE quotes SET sent_at = created_at WHERE sent_at IS NULL AND status = 'sent'"
+            )).rowcount
+            if n:
+                applied.append(f"backfill quotes.sent_at x{n}")
 
         # 4) 금액 컬럼 BIGINT — SQLite INTEGER는 이미 64비트라 PostgreSQL에서만 필요
         if dialect == "postgresql":

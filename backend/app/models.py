@@ -84,6 +84,8 @@ class Quote(Base):
     change_request: Mapped[str | None] = mapped_column(Text, nullable=True)
     change_requested_by: Mapped[str | None] = mapped_column(String(100), nullable=True)
     change_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # 발송(공유) 시각
+    followed_up_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # 후속 연락
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     client: Mapped[Client] = relationship()
@@ -183,7 +185,7 @@ class Invoice(Base):
     """청구서. 입금(Payment)을 여러 번 나눠 받을 수 있다."""
 
     __tablename__ = "invoices"
-    __table_args__ = (UniqueConstraint("user_id", "number"),)
+    __table_args__ = (UniqueConstraint("user_id", "number"), UniqueConstraint("recurring_id", "period"))
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
@@ -201,10 +203,38 @@ class Invoice(Base):
     # 세금 방식: 견적서에서 만들면 복사, 직접 만들면 선택. 예전 데이터는 NULL(미지정)
     tax_mode: Mapped[str | None] = mapped_column(String(20), nullable=True, default="vat")
     reminded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # 정기 청구로 만든 회차: (recurring_id, period) 는 유일 — 두 번 눌러도 한 번만 생긴다
+    recurring_id: Mapped[int | None] = mapped_column(
+        ForeignKey("recurring_invoices.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    period: Mapped[str | None] = mapped_column(String(7), nullable=True)  # "2026-12"
+    # 고객 공유 링크 (청구서 보기 · "입금했어요")
+    share_token: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
+    shared_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    tax_invoice_issued_on: Mapped[date | None] = mapped_column(Date, nullable=True)  # 세금계산서 발행일
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     client: Mapped[Client] = relationship()
+    owner: Mapped["User"] = relationship(viewonly=True)
     quote_ref: Mapped["Quote | None"] = relationship(viewonly=True)
+    claims: Mapped[list["PaymentClaim"]] = relationship(
+        back_populates="invoice", cascade="all, delete-orphan", order_by="PaymentClaim.id"
+    )
+
+    @property
+    def is_installment(self) -> bool:
+        """견적서를 나눠 청구한 회차(착수금·잔금)인지 — 이런 청구서는 '매달 반복' 대상이 아니다."""
+        q = self.quote_ref
+        return q is not None and (self.amount < q.total or len(q.invoices) > 1)
+
+    @property
+    def pending_claim(self) -> "PaymentClaim | None":
+        return next((c for c in self.claims if c.status == "pending"), None)
+
+    @property
+    def last_dismissed_claim(self) -> "PaymentClaim | None":
+        """가장 최근 신고가 '확인 안 됨'이면 — 고객이 조용히 다시 폼만 보지 않게 알려준다."""
+        return self.claims[-1] if self.claims and self.claims[-1].status == "dismissed" else None
     payments: Mapped[list["Payment"]] = relationship(
         back_populates="invoice", cascade="all, delete-orphan", order_by="Payment.paid_at"
     )
@@ -251,3 +281,47 @@ class ItemPreset(Base):
     description: Mapped[str] = mapped_column(String(300))
     unit_price: Mapped[int] = mapped_column(BigInteger, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class PaymentClaim(Base):
+    """고객이 공유 링크에서 누른 "입금했어요". 공급자가 확인해야 입금(Payment)이 된다."""
+
+    __tablename__ = "payment_claims"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    invoice_id: Mapped[int] = mapped_column(ForeignKey("invoices.id", ondelete="CASCADE"), index=True)
+    payer_name: Mapped[str] = mapped_column(String(100))
+    amount: Mapped[int] = mapped_column(BigInteger)
+    paid_on: Mapped[date] = mapped_column(Date)
+    ip: Mapped[str] = mapped_column(String(64), default="")
+    # pending | confirmed | dismissed(공급자가 '확인 안 됨') | closed(직접 기록한 입금과 겹쳐 자동 정리)
+    status: Mapped[str] = mapped_column(String(20), default="pending")
+    note: Mapped[str | None] = mapped_column(String(200), nullable=True)  # '확인 안 됨' 사유 (고객에게 보임)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    invoice: Mapped[Invoice] = relationship(back_populates="claims")
+
+
+class RecurringInvoice(Base):
+    """정기 청구 (월 유지보수·리테이너). 스케줄러 없이, 만들 차례인 회차를 대시보드에서 한 번에 만든다."""
+
+    __tablename__ = "recurring_invoices"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="RESTRICT"))
+    title: Mapped[str] = mapped_column(String(200))  # {월}·{년} 치환
+    amount: Mapped[int] = mapped_column(BigInteger)
+    tax_mode: Mapped[str] = mapped_column(String(20), default="vat")
+    memo: Mapped[str] = mapped_column(Text, default="")
+    day_of_month: Mapped[int] = mapped_column(default=1)  # 1~31, 없는 날은 말일
+    due_days: Mapped[int] = mapped_column(default=14)
+    start_month: Mapped[str] = mapped_column(String(7))  # "2026-12"
+    end_month: Mapped[str | None] = mapped_column(String(7), nullable=True)
+    paused: Mapped[bool] = mapped_column(default=False)
+    skipped: Mapped[str | None] = mapped_column(Text, nullable=True)  # 건너뛴 회차 "2026-11,2027-02" (만든 청구서를 지운 달)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    client: Mapped[Client] = relationship()
+    invoices: Mapped[list[Invoice]] = relationship(viewonly=True)

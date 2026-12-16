@@ -7,7 +7,7 @@ from sqlalchemy.orm import selectinload
 from ..config import TZ, today as kst_today
 from ..deps import DB, CurrentUser
 from ..models import Contract, Invoice, Quote
-from ..schemas import Activity, DashboardOut, InvoiceOut, MonthlyPoint, ReminderOut
+from ..schemas import Activity, DashboardOut, FollowupOut, InvoiceOut, MonthlyPoint, QuoteOut, ReminderOut
 from ..format import won
 
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
@@ -72,13 +72,13 @@ def reminders(user: CurrentUser, db: DB):
     d = kst_today()
     invoices = db.scalars(
         select(Invoice).where(Invoice.user_id == user.id)
-        .options(selectinload(Invoice.payments), selectinload(Invoice.client))
+        .options(selectinload(Invoice.payments), selectinload(Invoice.client), selectinload(Invoice.claims))
         .order_by(Invoice.due_date)
     ).all()
     sender = user.business_name or user.name
     out = []
     for inv in invoices:
-        if inv.status == "paid":
+        if inv.status == "paid" or inv.pending_claim is not None:  # 고객이 "입금했어요"를 누른 건 확인이 먼저
             continue
         diff = (inv.due_date - d).days
         if diff > REMIND_WITHIN_DAYS:
@@ -103,6 +103,51 @@ def reminders(user: CurrentUser, db: DB):
         at = r.invoice.reminded_at
         return bool(at) and _aware(at).astimezone(TZ).date() == d
     return sorted(out, key=reminded_today)
+
+
+FOLLOWUP_AFTER_DAYS = 7  # 보낸 지 이만큼 답이 없으면
+EXPIRING_WITHIN_DAYS = 3  # 유효기간이 이만큼 남았으면
+
+
+@router.get("/followups", response_model=list[FollowupOut])
+def followups(user: CurrentUser, db: DB):
+    """답 기다리는 견적: 보낸 뒤 7일 넘게 응답 없음 · 유효기간 임박 · 만료."""
+    d = kst_today()
+    quotes = db.scalars(
+        select(Quote).where(Quote.user_id == user.id, Quote.status == "sent")
+        .options(selectinload(Quote.client), selectinload(Quote.items), selectinload(Quote.invoices))
+    ).all()
+    sender = user.business_name or user.name
+    out = []
+    for q in quotes:
+        if q.change_request:  # 수정 요청은 '고객 응답'에 이미 나온다
+            continue
+        sent = _aware(q.sent_at or q.created_at).astimezone(TZ).date()
+        since = (d - sent).days
+        if q.valid_until and q.valid_until < d:
+            kind, days = "expired", (d - q.valid_until).days
+        elif q.valid_until and (q.valid_until - d).days <= EXPIRING_WITHIN_DAYS:
+            kind, days = "expiring", (q.valid_until - d).days
+        elif since >= FOLLOWUP_AFTER_DAYS:
+            kind, days = "no_reply", since
+        else:
+            continue
+        valid = f"(유효기간 {_d(q.valid_until)})" if q.valid_until else ""
+        subject = f"[{sender}] {q.title} 견적 관련 문의드립니다 ({q.number})"
+        body = (
+            f"안녕하세요, {q.client.name}님. {sender}입니다.\n\n"
+            f"{_d(sent)}에 보내드린 '{q.title}' 견적({won(q.total)}) 검토는 어떻게 되고 계신지 여쭤봅니다.{valid}\n"
+            "범위나 금액 조정이 필요하시면 편하게 말씀해 주세요. 감사합니다."
+        )
+        out.append(FollowupOut(quote=QuoteOut.model_validate(q), kind=kind, days=days,
+                               email=q.client.email, subject=subject, body=body))
+    order = {"expiring": 0, "no_reply": 1, "expired": 2}
+
+    def key(f: FollowupOut):
+        at = f.quote.followed_up_at
+        recent = bool(at) and (d - _aware(at).astimezone(TZ).date()).days < FOLLOWUP_AFTER_DAYS
+        return (recent, order[f.kind], -f.days)
+    return sorted(out, key=key)
 
 
 ACTIVITY_DAYS = 14
@@ -137,6 +182,16 @@ def activity(user: CurrentUser, db: DB):
             inv = first_invoice_by_contract.get(c.id) or (first_invoice_by_quote.get(c.quote_id) if c.quote_id else None)
             out.append(Activity(kind="contract_signed", at=c.signed_at_time, by=c.signed_by, title=c.title,
                                 client=c.client, contract_id=c.id, quote_id=c.quote_id, invoice_id=inv))
+    claimed = db.scalars(
+        select(Invoice).where(Invoice.user_id == user.id)
+        .options(selectinload(Invoice.client), selectinload(Invoice.claims))
+    ).all()
+    for inv in claimed:
+        for c in inv.claims:
+            if _aware(c.created_at) >= since:
+                out.append(Activity(kind="payment_claimed", at=c.created_at, by=c.payer_name, title=inv.title,
+                                    client=inv.client, invoice_id=inv.id, claim_id=c.id, claim_status=c.status,
+                                    message=f"{won(c.amount)} · {_d(c.paid_on)} 입금"))
     return sorted(out, key=lambda a: _aware(a.at), reverse=True)
 
 

@@ -12,8 +12,8 @@ from sqlalchemy import select
 from .. import transitions
 from ..config import today
 from ..deps import DB, ProUser, get_owned, CurrentUser
-from ..models import Contract, Quote, User
-from ..schemas import ChangeRequestIn, ContractOut, Provider, PublicContractOut, PublicQuoteOut, QuoteOut, SignIn
+from ..models import Contract, Invoice, PaymentClaim, Quote, User
+from ..schemas import ChangeRequestIn, ClaimIn, InvoiceOut, PublicInvoiceOut, ContractOut, Provider, PublicContractOut, PublicQuoteOut, QuoteOut, SignIn
 
 router = APIRouter(tags=["sharing"])
 
@@ -43,6 +43,7 @@ def share_quote(quote_id: int, user: ProUser, db: DB):
     quote.share_token = quote.share_token or _token()
     if quote.status == "draft":
         quote.status = "sent"
+    quote.sent_at = quote.sent_at or datetime.now(timezone.utc)
     db.commit()
     return quote
 
@@ -121,6 +122,55 @@ def _public_contract(c: Contract, db) -> PublicContractOut:
         shared_at=c.shared_at, version=c.version,
         provider=_provider(db.get(User, c.user_id)),
     )
+
+
+@router.post("/api/invoices/{invoice_id}/share", response_model=InvoiceOut)
+def share_invoice(invoice_id: int, user: ProUser, db: DB):
+    invoice = get_owned(db, Invoice, invoice_id, user)
+    invoice.share_token = invoice.share_token or _token()
+    invoice.shared_at = invoice.shared_at or datetime.now(timezone.utc)
+    db.commit()
+    return invoice
+
+
+@router.delete("/api/invoices/{invoice_id}/share", response_model=InvoiceOut)
+def unshare_invoice(invoice_id: int, user: CurrentUser, db: DB):
+    invoice = get_owned(db, Invoice, invoice_id, user)
+    invoice.share_token = None  # 이미 들어온 입금 신고는 남긴다
+    db.commit()
+    return invoice
+
+
+def _public_invoice(i: Invoice, db) -> PublicInvoiceOut:
+    return PublicInvoiceOut(
+        number=i.number, client=i.client, title=i.title, amount=i.amount, paid_amount=i.paid_amount,
+        balance=i.balance, issue_date=i.issue_date, due_date=i.due_date, status=i.status, tax_mode=i.tax_mode,
+        memo=i.memo, provider=_provider(db.get(User, i.user_id)), pending_claim=i.pending_claim,
+        last_dismissed=i.last_dismissed_claim,
+    )
+
+
+@router.get("/api/public/invoices/{token}", response_model=PublicInvoiceOut)
+def public_invoice(token: str, db: DB):
+    return _public_invoice(_by_token(db, Invoice, token), db)
+
+
+@router.post("/api/public/invoices/{token}/claim", response_model=PublicInvoiceOut)
+def public_claim(token: str, body: ClaimIn, request: Request, db: DB):
+    """고객의 "입금했어요". 공급자가 통장에서 확인하기 전까지 미수금은 그대로다."""
+    i = _by_token(db, Invoice, token)
+    if i.balance <= 0:
+        raise HTTPException(status.HTTP_409_CONFLICT, "이미 입금이 완료된 청구서입니다.")
+    if i.pending_claim is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "확인을 기다리는 입금 알림이 이미 있어요. 공급자가 확인하면 반영됩니다.")
+    if body.amount > i.balance:
+        raise HTTPException(422, f"남은 금액({i.balance:,}원)보다 많이 입력할 수 없습니다.")
+    if body.paid_on > today() or body.paid_on < i.issue_date:
+        raise HTTPException(422, "입금한 날짜를 확인해 주세요.")
+    i.claims.append(PaymentClaim(payer_name=body.payer_name, amount=body.amount, paid_on=body.paid_on, ip=_ip(request)))
+    db.commit()
+    db.refresh(i)
+    return _public_invoice(i, db)
 
 
 @router.get("/api/public/quotes/{token}", response_model=PublicQuoteOut)

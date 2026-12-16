@@ -3,7 +3,7 @@ from sqlalchemy import func, select
 
 from ..config import FREE_CLIENT_LIMIT
 from ..deps import DB, CurrentUser, get_owned
-from ..models import Client, Contract, Invoice, Quote
+from ..models import Client, Contract, Invoice, Quote, RecurringInvoice
 from sqlalchemy.orm import selectinload
 
 from ..schemas import ClientIn, ClientOut, ClientSummaryOut
@@ -50,10 +50,10 @@ def delete_client(client_id: int, user: CurrentUser, db: DB):
     client = get_owned(db, Client, client_id, user)
     in_use = any(
         db.scalar(select(func.count()).select_from(m).where(m.client_id == client.id))
-        for m in (Quote, Contract, Invoice)
+        for m in (Quote, Contract, Invoice, RecurringInvoice)
     )
     if in_use:
-        raise HTTPException(status.HTTP_409_CONFLICT, "견적서·계약서·청구서가 있는 거래처는 삭제할 수 없습니다.")
+        raise HTTPException(status.HTTP_409_CONFLICT, "견적서·계약서·청구서·정기 청구가 있는 거래처는 삭제할 수 없습니다.")
     db.delete(client)
     db.commit()
 

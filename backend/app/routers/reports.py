@@ -104,3 +104,47 @@ def income_csv(user: ProUser, db: DB, year: int = Query(default_factory=lambda: 
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": f"attachment; filename*=UTF-8''{urlquote(filename)}"},
     )
+
+
+def vat_split(total: int) -> tuple[int, int]:
+    """부가세 포함 금액 → (공급가액, 세액). 견적서 계산(세액 = 공급가액 // 10)을 거꾸로 맞춘다."""
+    supply = total * 10 // 11
+    while supply + supply // 10 < total:
+        supply += 1
+    return supply, total - supply
+
+
+@router.get("/vat.csv")
+def vat_csv(user: ProUser, db: DB, year: int = Query(ge=2000, le=2100), half: int = Query(ge=1, le=2)):
+    """부가세 반기 자료: 발행일 기준 부가세 청구서 + 세금계산서 발행 여부."""
+    start, end = (date(year, 1, 1), date(year, 6, 30)) if half == 1 else (date(year, 7, 1), date(year, 12, 31))
+    invoices = db.scalars(
+        select(Invoice).where(Invoice.user_id == user.id, Invoice.tax_mode == "vat",
+                              Invoice.issue_date >= start, Invoice.issue_date <= end)
+        .options(selectinload(Invoice.client)).order_by(Invoice.issue_date, Invoice.id)
+    ).all()
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["청구서 발행일", "세금계산서 발행일", "거래처(상호)", "거래처 사업자번호", "청구서 번호", "청구 제목",
+                "공급가액", "세액", "합계"])
+    tot = [0, 0, 0]
+    for inv in invoices:
+        supply, vat = vat_split(inv.amount)
+        for k, v in enumerate((supply, vat, inv.amount)):
+            tot[k] += v
+        w.writerow([_cell(x) for x in (
+            inv.issue_date.isoformat(),
+            inv.tax_invoice_issued_on.isoformat() if inv.tax_invoice_issued_on else "미발행",
+            inv.client.company or inv.client.name, inv.client.business_number or "사업자번호 없음",
+            inv.number, inv.title, supply, vat, inv.amount,
+        )])
+    w.writerow([])
+    w.writerow(["합계", "", "", "", "", "", *tot])
+    w.writerow([f"※ {year}년 {'1기(1~6월)' if half == 1 else '2기(7~12월)'} · 부가세 포함 청구서만 · 발행일 기준. "
+                "세금계산서 '미발행' 건은 홈택스에서 발행 여부를 확인하세요."])
+    filename = f"랜서노트_{year}_{half}기_부가세.csv"
+    return Response(
+        content="\ufeff" + buf.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{urlquote(filename)}"},
+    )

@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import select
@@ -10,7 +10,7 @@ from ..contract_template import DEFAULT_TEMPLATE, render
 from ..deps import DB, CurrentUser, get_owned
 from ..models import Client, Contract, Invoice, Quote, QuoteItem, User
 from ..numbering import next_number
-from ..schemas import ContractOut, InvoiceOut, QuoteIn, QuoteOut, StatusIn, ToInvoiceIn
+from ..schemas import ContractOut, ExtendIn, InvoiceOut, QuoteIn, QuoteOut, StatusIn, ToInvoiceIn
 
 router = APIRouter(prefix="/api/quotes", tags=["quotes"])
 
@@ -74,6 +74,29 @@ def set_status(quote_id: int, body: StatusIn, user: CurrentUser, db: DB):
     quote = get_owned(db, Quote, quote_id, user)
     transitions.check(transitions.QUOTE, quote.status, body.status)
     quote.status = body.status
+    if body.status == "sent" and quote.sent_at is None:
+        quote.sent_at = datetime.now(timezone.utc)
+    db.commit()
+    return quote
+
+
+@router.post("/{quote_id}/followed-up", response_model=QuoteOut)
+def mark_followed_up(quote_id: int, user: CurrentUser, db: DB):
+    """답 없는 견적에 다시 연락했다고 기록 (메일·문구 복사 버튼에서)."""
+    quote = get_owned(db, Quote, quote_id, user)
+    quote.followed_up_at = datetime.now(timezone.utc)
+    db.commit()
+    return quote
+
+
+@router.post("/{quote_id}/extend", response_model=QuoteOut)
+def extend_validity(quote_id: int, body: ExtendIn, user: CurrentUser, db: DB):
+    """유효기간 연장: 오늘(또는 기존 기한) 기준으로 N일. 승인·거절된 견적서는 그대로."""
+    quote = get_owned(db, Quote, quote_id, user)
+    if quote.status not in ("draft", "sent"):
+        raise HTTPException(status.HTTP_409_CONFLICT, "승인·거절된 견적서는 유효기간을 바꿀 수 없습니다.")
+    base = max(quote.valid_until or today(), today())
+    quote.valid_until = base + timedelta(days=body.days)
     db.commit()
     return quote
 
@@ -169,6 +192,8 @@ def to_invoice(quote_id: int, user: CurrentUser, db: DB, body: ToInvoiceIn | Non
     """
     quote = get_owned(db, Quote, quote_id, user)
     _convertible(quote)
+    if quote.total <= 0:
+        raise HTTPException(422, "금액이 0원인 견적서는 청구할 수 없습니다.")
     remaining = quote.total - quote.invoiced_amount
     if remaining <= 0:
         raise HTTPException(status.HTTP_409_CONFLICT, "이 견적서는 이미 전액 청구했습니다.")

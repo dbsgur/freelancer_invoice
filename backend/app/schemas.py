@@ -134,6 +134,8 @@ class QuoteOut(ORM):
     change_request: str | None = None
     change_requested_by: str | None = None
     change_requested_at: datetime | None = None
+    sent_at: datetime | None = None
+    followed_up_at: datetime | None = None
     version: str = ""
 
 
@@ -209,6 +211,17 @@ class PaymentOut(ORM, PaymentIn):
     id: int
 
 
+class PaymentClaimOut(ORM):
+    id: int
+    payer_name: str
+    amount: int
+    paid_on: date
+    status: str
+    note: str | None = None
+    created_at: datetime
+    resolved_at: datetime | None = None
+
+
 class InvoiceOut(ORM):
     id: int
     number: str
@@ -226,6 +239,13 @@ class InvoiceOut(ORM):
     payments: list[PaymentOut]
     tax_mode: str | None = None
     reminded_at: datetime | None = None
+    recurring_id: int | None = None
+    period: str | None = None
+    share_token: str | None = None
+    shared_at: datetime | None = None
+    tax_invoice_issued_on: date | None = None
+    pending_claim: PaymentClaimOut | None = None
+    is_installment: bool = False
 
 
 class InvoiceSplit(BaseModel):
@@ -386,7 +406,7 @@ class ChangeRequestIn(BaseModel):
 
 
 class Activity(BaseModel):
-    kind: Literal["quote_accepted", "contract_signed", "change_requested"]
+    kind: Literal["quote_accepted", "contract_signed", "change_requested", "payment_claimed"]
     at: datetime
     by: str
     title: str
@@ -395,3 +415,123 @@ class Activity(BaseModel):
     contract_id: int | None = None
     invoice_id: int | None = None  # 이미 만든 다음 단계 문서가 있으면 "보기"로
     message: str | None = None
+    claim_id: int | None = None
+    claim_status: str | None = None
+
+
+# --- 견적 후속 연락 ---
+class FollowupOut(BaseModel):
+    quote: QuoteOut
+    kind: Literal["no_reply", "expiring", "expired"]
+    days: int  # no_reply: 보낸 지 며칠, expiring: 남은 일수, expired: 지난 일수
+    email: str
+    subject: str
+    body: str
+
+
+class ExtendIn(BaseModel):
+    days: int = Field(default=14, ge=1, le=90)
+
+
+# --- 정기 청구 ---
+_MONTH = r"^\d{4}-(0[1-9]|1[0-2])$"
+
+
+class RecurringIn(BaseModel):
+    client_id: int
+    title: str = Field(min_length=1, max_length=200)
+    amount: PositiveAmount
+    tax_mode: Literal["vat", "withholding", "none"] = "vat"
+    memo: str = Field(default="", max_length=2000)
+    day_of_month: int = Field(ge=1, le=31)
+    due_days: int = Field(ge=0, le=365)
+    start_month: str = Field(pattern=_MONTH)
+    end_month: str | None = Field(default=None, pattern=_MONTH)
+    paused: bool = False
+    from_invoice_id: int | None = None  # 이 청구서를 첫 회차로 묶는다
+
+    @model_validator(mode="after")
+    def _months(self):
+        if self.end_month and self.end_month < self.start_month:
+            raise ValueError("종료 월은 시작 월 이후여야 합니다.")
+        return self
+
+
+class RecurringOut(ORM):
+    id: int
+    client: ClientBrief
+    title: str
+    amount: int
+    tax_mode: str
+    memo: str
+    day_of_month: int
+    due_days: int
+    start_month: str
+    end_month: str | None
+    paused: bool
+    invoice_count: int = 0
+    last_period: str | None = None
+    skipped_periods: list[str] = []
+
+
+class UnskipIn(BaseModel):
+    period: str = Field(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
+
+
+class RecurringDue(BaseModel):
+    recurring_id: int
+    client: ClientBrief
+    period: str
+    title: str
+    amount: int
+    issue_date: date
+    due_date: date
+
+
+class GenerateItem(BaseModel):
+    recurring_id: int
+    period: str = Field(pattern=_MONTH)
+
+
+class GenerateIn(BaseModel):
+    items: list[GenerateItem] = Field(min_length=1, max_length=100)
+
+
+# --- 청구서 공유 · 입금 신고 ---
+class PublicInvoiceOut(BaseModel):
+    number: str
+    client: ClientBrief
+    title: str
+    amount: int
+    paid_amount: int
+    balance: int
+    issue_date: date
+    due_date: date
+    status: str
+    tax_mode: str | None
+    memo: str
+    provider: Provider
+    pending_claim: PaymentClaimOut | None
+    last_dismissed: PaymentClaimOut | None = None
+
+
+class ClaimIn(BaseModel):
+    payer_name: str = Field(min_length=1, max_length=100)
+    amount: PositiveAmount
+    paid_on: date
+
+    @field_validator("payer_name")
+    @classmethod
+    def _strip(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("입금자명을 입력해 주세요.")
+        return v
+
+
+class DismissIn(BaseModel):
+    reason: str = Field(default="", max_length=200)
+
+
+class TaxInvoiceIn(BaseModel):
+    issued_on: date | None  # None 이면 발행 취소

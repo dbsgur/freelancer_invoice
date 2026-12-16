@@ -6,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from .config import CORS_ORIGINS
 from . import migrate
 from .db import Base, engine
-from .routers import auth, billing, clients, contracts, dashboard, invoices, presets, quotes, reports, sharing
+from .routers import auth, billing, clients, contracts, dashboard, invoices, presets, quotes, recurring, reports, sharing
 
 
 @asynccontextmanager
@@ -26,7 +26,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-for r in (auth, billing, clients, quotes, contracts, invoices, dashboard, presets, reports, sharing):
+for r in (auth, billing, clients, quotes, contracts, invoices, dashboard, presets, recurring, reports, sharing):
     app.include_router(r.router)
 
 
