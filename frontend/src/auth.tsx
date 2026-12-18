@@ -44,10 +44,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!tokenStore.get()) { setUser(null); return }
       // 같은 계정의 새 토큰(비밀번호 변경 등)이면 정보만 갱신 — 쓰던 화면은 그대로.
       // 다른 계정이면 화면의 데이터가 남의 것이 되므로 새로 연다
+      const token = tokenStore.get()
       get<User>('/auth/me').then((u) => {
+        if (tokenStore.get() !== token) return  // 그사이 또 바뀌었다 — 그 이벤트가 처리한다
         if (userId.current !== null && u.id !== userId.current) window.location.reload()
         else setUser(u)
-      }).catch(() => {})  // 401이면 api()가 로그아웃 처리, 네트워크 오류면 그대로 둔다
+      }).catch(() => {
+        // 확인을 못 하면 옛 계정 화면에 새 토큰이 섞일 수 있다 → 새로 연다 (401이면 api()가 이미 로그아웃)
+        if (tokenStore.get() === token) window.location.reload()
+      })
     }
     window.addEventListener('storage', onStorage)
     return () => window.removeEventListener('storage', onStorage)

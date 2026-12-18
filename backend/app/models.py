@@ -167,7 +167,7 @@ class Quote(ShareSettings, Base):
             "version": self.version, "title": self.title,
             "issue_date": self.issue_date.isoformat(),
             "valid_until": self.valid_until.isoformat() if self.valid_until else None,
-            "parties": shown_parties(self),
+            "shown_parties": shown_parties(self),  # 키 이름이 다르면(예전 형식) 비교하지 않는다
             "tax_mode": self.tax_mode, "notes": self.notes,
             "items": [[i.description, i.quantity, i.unit_price] for i in self.items],
             "total": self.total,

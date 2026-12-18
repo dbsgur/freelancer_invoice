@@ -57,8 +57,8 @@ def quote_changes(quote) -> dict | None:
     if "issue_date" in snap:
         extra.append(("발행일", _date(snap["issue_date"]), _date(quote.issue_date.isoformat())))
     for key, label in (("client", "받는 곳"), ("provider", "공급자")):
-        if key in snap.get("parties", {}):
-            extra.append((label, snap["parties"][key] or "없음", parties[key] or "없음"))
+        if key in snap.get("shown_parties", {}):
+            extra.append((label, snap["shown_parties"][key] or "없음", parties[key] or "없음"))
     fields = []
     for label, before, after in (
         *extra,
