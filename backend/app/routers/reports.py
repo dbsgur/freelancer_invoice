@@ -5,7 +5,7 @@ from datetime import date
 from urllib.parse import quote as urlquote
 
 from fastapi import APIRouter, Query, Response
-from sqlalchemy import or_, select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import selectinload
 
 from ..config import today
@@ -133,7 +133,10 @@ def vat_csv(user: ProUser, db: DB, year: int = Query(ge=2000, le=2100), half: in
     invoices = db.scalars(
         select(Invoice).where(
             Invoice.user_id == user.id, Invoice.tax_mode == "vat",
-            or_(Invoice.issue_date.between(start, end), Invoice.tax_invoice_amended_on.between(start, end)),
+            # 수정 이력은 JSON 이라 조건으로 못 거른다 → 수정세금계산서가 있는 건은 기간 이후 것까지 읽어 아래에서 고른다
+            or_(Invoice.issue_date.between(start, end),
+                and_(Invoice.tax_invoice_amended_on.is_not(None), Invoice.tax_invoice_amended_on >= start,
+                     Invoice.tax_invoice_issued_on <= end)),
         ).options(selectinload(Invoice.client)).order_by(Invoice.issue_date, Invoice.id)
     ).all()
     rows: list[tuple] = []  # (정렬 날짜, 청구서 발행일, 세금계산서 칸, 청구서, 금액, 비고)
@@ -145,21 +148,21 @@ def vat_csv(user: ProUser, db: DB, year: int = Query(ge=2000, le=2100), half: in
                 note = []
                 if inv.is_cancelled:
                     note.append("청구 취소")
-                if inv.tax_invoice_amended_on:
-                    note.append(f"수정세금계산서 {inv.tax_invoice_amended_on.isoformat()} (차액은 그 기간 자료에)")
+                if inv.tax_amendments:
+                    dates = ", ".join(on.isoformat() for on, _, _ in inv.tax_amendments)
+                    note.append(f"수정세금계산서 {dates} (차액은 그 기간 자료에)")
                 if inv.needs_tax_amend:
                     note.append(f"수정세금계산서 필요 (지금 청구 금액 {0 if inv.is_cancelled else inv.amount:,}원)")
                 rows.append((inv.issue_date, inv.issue_date, inv.tax_invoice_issued_on.isoformat(), inv, original or 0, note))
             elif not inv.is_cancelled:  # 세금계산서 없이 취소한 건은 신고 대상이 아니다
                 rows.append((inv.issue_date, inv.issue_date, "미발행", inv, inv.amount, []))
-        amended = inv.tax_invoice_amended_on
-        if issued and amended and start <= amended <= end and original is not None:
-            delta = (inv.tax_invoice_amount or 0) - original
-            if delta:
-                note = [f"수정세금계산서 (처음 발행 {inv.tax_invoice_issued_on.isoformat()} · {original:,}원)"]
-                if inv.is_cancelled:
+        for on, before, after in inv.tax_amendments:  # 수정세금계산서마다 그 발행일 기간에 그때의 차액
+            if start <= on <= end and after != before:
+                note = [f"수정세금계산서 (처음 발행 {inv.tax_invoice_issued_on.isoformat()} · {original:,}원, "
+                        f"{before:,}원 → {after:,}원)"]
+                if inv.is_cancelled and after == 0:
                     note.append("청구 취소")
-                rows.append((amended, inv.issue_date, amended.isoformat(), inv, delta, note))
+                rows.append((on, inv.issue_date, on.isoformat(), inv, after - before, note))
 
     buf = io.StringIO()
     w = csv.writer(buf)

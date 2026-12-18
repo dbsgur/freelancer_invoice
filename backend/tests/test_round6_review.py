@@ -160,7 +160,7 @@ def test_request_change_mail_throttled(client):
     from app.models import Quote
     db = _db()
     qq = db.get(Quote, q["id"])
-    qq.change_requested_at = datetime.now(timezone.utc) - timedelta(minutes=11)
+    qq.change_mailed_at = datetime.now(timezone.utc) - timedelta(minutes=11)
     db.commit()
     client.post(f"/api/public/quotes/{tok}/request-change", json={"name": "김", "message": "다시"})
     assert len(mailer.OUTBOX) == 2
@@ -236,3 +236,62 @@ def test_reset_token_single_use_even_if_reused(client):
 def test_mail_subject_newlines_flattened():
     mailer.send("x@example.com", "견적\r\nBcc: evil@example.com", "본문")
     assert mailer.OUTBOX[-1]["subject"] == "견적 Bcc: evil@example.com"
+
+
+# --- 2차 검토 ---
+def test_vat_csv_two_amendments_keep_each_period(client):
+    """감액(1기) → 취소(2기): 1기 자료는 다시 받아도 그대로, 2기에는 두 번째 차액만 (2차 검토 #2)."""
+    h = signup(client); pro(client, h); cid = make_client(client, h)
+    t = today()
+    if t.month <= 6:
+        pytest.skip("두 기간이 모두 지나야 하는 시나리오 (하반기에 실행)")
+    issue, cut = date(t.year, 3, 1), date(t.year, 5, 1)
+    inv = inv_new(client, h, cid, amount=1_100_000, tax_mode="vat", issue=issue)
+    client.patch(f"/api/invoices/{inv['id']}/tax-invoice", headers=h, json={"issued_on": issue.isoformat()})
+    body = {"client_id": cid, "title": "t", "amount": 550_000, "issue_date": inv["issue_date"], "due_date": inv["due_date"], "tax_mode": "vat"}
+    client.put(f"/api/invoices/{inv['id']}", headers=h, json=body)
+    client.patch(f"/api/invoices/{inv['id']}/tax-invoice/amended", headers=h, json={"issued_on": cut.isoformat()})
+    h1 = [r[6:9] for r in _row(_vat_csv(client, h, issue), inv["number"])]
+    assert h1 == [["1000000", "100000", "1100000"], ["-500000", "-50000", "-550000"]]
+    # 발행일은 첫 수정세금계산서보다 늦출 수 없다
+    r = client.patch(f"/api/invoices/{inv['id']}/tax-invoice", headers=h, json={"issued_on": date(t.year, 6, 1).isoformat()})
+    assert r.status_code == 422
+    client.post(f"/api/invoices/{inv['id']}/cancel", headers=h, json={})
+    # 앞선 수정보다 이른 날짜는 거절
+    r = client.patch(f"/api/invoices/{inv['id']}/tax-invoice/amended", headers=h, json={"issued_on": date(t.year, 4, 1).isoformat()})
+    assert r.status_code == 422
+    client.patch(f"/api/invoices/{inv['id']}/tax-invoice/amended", headers=h, json={"issued_on": t.isoformat()})
+    assert [r[6:9] for r in _row(_vat_csv(client, h, issue), inv["number"])] == h1
+    assert [r[6:9] for r in _row(_vat_csv(client, h, t), inv["number"])] == [["-500000", "-50000", "-550000"]]
+
+
+def test_diff_shows_issue_date_and_party_changes(client):
+    h = signup(client); pro(client, h); cid = make_client(client, h)
+    q = quote_with(client, h, cid, 1000)
+    tok = _share(client, h, "quotes", q["id"])
+    client.post(f"/api/public/quotes/{tok}/request-change", json={"name": "김", "message": "발행일 바꿔 주세요"})
+    full = client.get(f"/api/quotes/{q['id']}", headers=h).json()
+    body = {"client_id": cid, "title": full["title"], "issue_date": (today() - timedelta(days=3)).isoformat(),
+            "tax_mode": full["tax_mode"], "items": [{k: i[k] for k in ("description", "quantity", "unit_price")} for i in full["items"]]}
+    assert client.put(f"/api/quotes/{q['id']}", headers=h, json=body).status_code == 200
+    ch = client.get(f"/api/public/quotes/{tok}").json()["changes"]
+    assert ch is not None and [f["label"] for f in ch["fields"]] == ["발행일"]  # 2차 검토 #3: None 이었음
+    client.put("/api/auth/me", headers=h, json={"phone": "010-9999-0000"})
+    ch = client.get(f"/api/public/quotes/{tok}").json()["changes"]
+    assert "공급자" in [f["label"] for f in ch["fields"]]
+
+
+def test_change_mail_not_starved_by_steady_requests(client):
+    h = signup(client); pro(client, h); cid = make_client(client, h)
+    q = quote_with(client, h, cid, 1000)
+    tok = _share(client, h, "quotes", q["id"])
+    from app.models import Quote
+    db = _db()
+    client.post(f"/api/public/quotes/{tok}/request-change", json={"name": "김", "message": "1"})
+    for n in range(3):  # 9분 간격으로 계속 와도, 처음 메일에서 10분이 지나면 다시 보낸다
+        qq = db.get(Quote, q["id"]); db.refresh(qq)
+        qq.change_requested_at = datetime.now(timezone.utc) - timedelta(minutes=9)
+        qq.change_mailed_at = qq.change_mailed_at - timedelta(minutes=5) if qq.change_mailed_at else None
+        db.commit()
+        client.post(f"/api/public/quotes/{tok}/request-change", json={"name": "김", "message": str(n)})
+    assert len(mailer.OUTBOX) == 2

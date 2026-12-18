@@ -111,6 +111,7 @@ class Quote(ShareSettings, Base):
     change_request: Mapped[str | None] = mapped_column(Text, nullable=True)
     change_requested_by: Mapped[str | None] = mapped_column(String(100), nullable=True)
     change_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    change_mailed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # 수정 요청 알림을 마지막으로 보낸 때
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # 발송(공유) 시각
     followed_up_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # 후속 연락
     # 고객이 수정을 요청할 때 보고 있던 내용 (JSON) — 고친 뒤 "무엇이 바뀌었는지" 보여주는 기준
@@ -155,7 +156,9 @@ class Quote(ShareSettings, Base):
         """고객이 본 내용 그대로 (수정 요청 시점 저장 → 바뀐 내용 비교)."""
         return {
             "version": self.version, "title": self.title,
+            "issue_date": self.issue_date.isoformat(),
             "valid_until": self.valid_until.isoformat() if self.valid_until else None,
+            "parties": {k: " · ".join(str(x) for x in v if x) for k, v in _parties(self).items()},
             "tax_mode": self.tax_mode, "notes": self.notes,
             "items": [[i.description, i.quantity, i.unit_price] for i in self.items],
             "total": self.total,
@@ -272,6 +275,8 @@ class Invoice(ShareSettings, Base):
     # 처음 발행한 세금계산서의 합계 — 부가세 자료에서 원래 기간엔 이 금액, 차액은 수정 발행일 기간에
     tax_invoice_issued_amount: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     tax_invoice_amended_on: Mapped[date | None] = mapped_column(Date, nullable=True)  # 마지막 수정세금계산서
+    # 수정세금계산서 이력 JSON [[발행일, 수정 후 합계], ...] — 기간마다 그때의 차액을 내기 위해
+    tax_amend_log: Mapped[str | None] = mapped_column(Text, nullable=True)
     # 청구 취소: 지우지 않고 남긴다 (번호·세금계산서·고객에게 보낸 링크의 기록)
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     cancel_reason: Mapped[str | None] = mapped_column(String(200), nullable=True)
@@ -297,6 +302,21 @@ class Invoice(ShareSettings, Base):
     @property
     def refunded_amount(self) -> int:
         return -sum(p.amount for p in self.payments if p.amount < 0)
+
+    @property
+    def tax_amendments(self) -> list[tuple[date, int, int]]:
+        """수정세금계산서마다 (발행일, 수정 전 합계, 수정 후 합계)."""
+        if self.tax_invoice_issued_on is None:
+            return []
+        log = json.loads(self.tax_amend_log) if self.tax_amend_log else []
+        if not log and self.tax_invoice_amended_on:  # 이력이 생기기 전 기록: 마지막 수정만 안다
+            log = [[self.tax_invoice_amended_on.isoformat(), self.tax_invoice_amount or 0]]
+        before = self.tax_invoice_issued_amount if self.tax_invoice_issued_amount is not None else (self.tax_invoice_amount or 0)
+        out = []
+        for on, after in log:
+            out.append((date.fromisoformat(on), before, after))
+            before = after
+        return out
 
     @property
     def needs_tax_amend(self) -> bool:

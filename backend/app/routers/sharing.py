@@ -8,7 +8,7 @@ import secrets
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, status
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 
 from .. import mailer, transitions
 from ..config import APP_URL, today
@@ -145,6 +145,11 @@ def _locked(until: datetime, now: datetime) -> HTTPException:
                          f"비밀번호를 여러 번 틀려 잠겼습니다. {left}분 뒤에 다시 시도해 주세요.")
 
 
+# 조건부 UPDATE는 메모리 객체와 맞추지 않고(SQLite가 돌려주는 시간대 없는 값과 비교하다 TypeError) 대신 다시 읽게 한다
+_NO_SYNC = {"synchronize_session": False}
+_PIN_STATE = ["share_pin_fails", "share_locked_until"]
+
+
 def _check_pin(db, obj, pin: str) -> None:
     """비밀번호가 걸린 링크. 401은 로그인 만료로 처리되므로 403으로 알린다.
 
@@ -156,10 +161,12 @@ def _check_pin(db, obj, pin: str) -> None:
     if obj.share_locked_until:
         if _aware(obj.share_locked_until) > now:
             raise _locked(obj.share_locked_until, now)
-        # 잠금이 풀린 뒤 첫 요청: 횟수를 처음부터 (동시에 와도 한 번만 초기화된다)
-        db.execute(update(model).where(row, model.share_pin_fails >= PIN_MAX_FAILS)
-                   .values(share_pin_fails=0, share_locked_until=None))
+        # 잠금이 풀린 뒤 첫 요청: 횟수를 처음부터. '지금도 지난 잠금'일 때만 지운다 —
+        # 늦게 도착한 요청이 그사이 새로 걸린 잠금과 쌓인 횟수를 지우지 않게
+        db.execute(update(model).where(row, model.share_locked_until <= now)
+                   .values(share_pin_fails=0, share_locked_until=None), execution_options=_NO_SYNC)
         db.commit()
+        db.expire(obj, _PIN_STATE)
     if not pin:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "비밀번호가 걸린 문서입니다. 받으신 비밀번호를 입력해 주세요.")
     tries = db.execute(update(model).where(row)
@@ -168,8 +175,10 @@ def _check_pin(db, obj, pin: str) -> None:
     db.commit()
     until = now + timedelta(minutes=PIN_LOCK_MINUTES)
     if tries > PIN_MAX_FAILS:  # 다른 요청이 마지막 기회를 썼다
-        db.execute(update(model).where(row, model.share_locked_until.is_(None)).values(share_locked_until=until))
+        db.execute(update(model).where(row, or_(model.share_locked_until.is_(None), model.share_locked_until <= now))
+                   .values(share_locked_until=until), execution_options=_NO_SYNC)
         db.commit()
+        db.expire(obj, _PIN_STATE)
         raise _locked(until, now)
     if verify_pin(pin, obj.share_pin_hash):
         db.execute(update(model).where(row).values(share_pin_fails=0))
@@ -333,8 +342,11 @@ def public_request_change(token: str, body: ChangeRequestIn, request: Request, b
     if q.status not in ("draft", "sent"):
         raise HTTPException(status.HTTP_409_CONFLICT, "이미 처리된 견적서입니다.")
     now = datetime.now(timezone.utc)
-    prev = q.change_requested_at
+    # 마지막으로 '메일을 보낸' 때 기준 — 요청 시각 기준이면 계속 이어지는 요청에 메일이 영영 안 간다
+    prev = q.change_mailed_at
     mail = prev is None or now - _aware(prev) >= timedelta(minutes=CHANGE_MAIL_EVERY_MINUTES)
+    if mail:
+        q.change_mailed_at = now
     q.change_request = body.message
     q.change_requested_by = body.name
     q.change_requested_at = now

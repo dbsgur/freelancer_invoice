@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { TOKEN_KEY, get, post, setUnauthorizedHandler, tokenStore } from './api'
 import type { User } from './types'
 
@@ -18,6 +18,8 @@ const Ctx = createContext<AuthCtx | null>(null)
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
   const [loading, setLoading] = useState(!!tokenStore.get())
+  const userId = useRef<number | null>(null)
+  useEffect(() => { userId.current = user?.id ?? null }, [user])
 
   const logout = useCallback(() => {
     tokenStore.clear()
@@ -37,9 +39,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
       if (e.key !== TOKEN_KEY && e.key !== null) return
-      // 새 토큰이면 다시 불러온다 — 다른 계정일 수 있으니 화면의 데이터까지 새로
-      if (tokenStore.get()) window.location.reload()
-      else setUser(null)
+      if (!tokenStore.get()) { setUser(null); return }
+      // 같은 계정의 새 토큰(비밀번호 변경 등)이면 정보만 갱신 — 쓰던 화면은 그대로.
+      // 다른 계정이면 화면의 데이터가 남의 것이 되므로 새로 연다
+      get<User>('/auth/me').then((u) => {
+        if (userId.current !== null && u.id !== userId.current) window.location.reload()
+        else setUser(u)
+      }).catch(() => setUser(null))
     }
     window.addEventListener('storage', onStorage)
     return () => window.removeEventListener('storage', onStorage)

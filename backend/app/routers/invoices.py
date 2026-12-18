@@ -1,3 +1,4 @@
+import json
 from datetime import date, datetime, timezone
 
 from fastapi import APIRouter, HTTPException, status
@@ -188,13 +189,14 @@ def set_tax_invoice(invoice_id: int, body: TaxInvoiceIn, user: CurrentUser, db: 
         if body.issued_on < invoice.issue_date:
             raise HTTPException(422, "세금계산서 발행일은 청구서 발행일 이후여야 합니다.")
     if body.issued_on is None:  # 발행 기록 지우기
-        invoice.tax_invoice_issued_on = invoice.tax_invoice_amended_on = None
+        invoice.tax_invoice_issued_on = invoice.tax_invoice_amended_on = invoice.tax_amend_log = None
         invoice.tax_invoice_amount = invoice.tax_invoice_issued_amount = None
     elif invoice.tax_invoice_issued_on is None:  # 새로 발행: 이 금액으로 발행했다
         invoice.tax_invoice_issued_on = body.issued_on
         invoice.tax_invoice_amount = invoice.tax_invoice_issued_amount = invoice.amount
     else:  # 발행일만 고침 — 발행 금액·수정 발행 기록은 그대로 (수정세금계산서 필요 표시가 사라지지 않게)
-        if invoice.tax_invoice_amended_on and body.issued_on > invoice.tax_invoice_amended_on:
+        first = invoice.tax_amendments[0][0] if invoice.tax_amendments else None
+        if first and body.issued_on > first:
             raise HTTPException(422, "발행일은 수정세금계산서 발행일보다 늦을 수 없습니다.")
         invoice.tax_invoice_issued_on = body.issued_on
     db.commit()
@@ -209,8 +211,15 @@ def set_tax_invoice_amended(invoice_id: int, body: TaxInvoiceIn, user: CurrentUs
         raise HTTPException(422, "세금계산서를 발행한 청구서가 아닙니다.")
     if body.issued_on is None or body.issued_on > today() or body.issued_on < invoice.tax_invoice_issued_on:
         raise HTTPException(422, "수정세금계산서 발행일은 처음 발행일과 오늘 사이여야 합니다.")
+    history = invoice.tax_amendments
+    if history and body.issued_on < history[-1][0]:
+        raise HTTPException(422, f"앞서 기록한 수정세금계산서({history[-1][0]:%Y. %m. %d.})보다 앞선 날짜로 기록할 수 없습니다.")
+    after = 0 if invoice.is_cancelled else invoice.amount
+    if after != invoice.tax_invoice_amount:  # 금액이 바뀐 수정만 이력에 (차액이 0인 기록은 신고할 것이 없다)
+        log = [[on.isoformat(), a] for on, _, a in history] + [[body.issued_on.isoformat(), after]]
+        invoice.tax_amend_log = json.dumps(log)
     invoice.tax_invoice_amended_on = body.issued_on
-    invoice.tax_invoice_amount = 0 if invoice.is_cancelled else invoice.amount
+    invoice.tax_invoice_amount = after
     db.commit()
     return invoice
 
