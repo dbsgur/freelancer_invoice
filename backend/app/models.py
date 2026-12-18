@@ -23,6 +23,15 @@ def _parties(doc) -> dict:
     }
 
 
+def shown_parties(doc) -> dict[str, str]:
+    """고객 화면에 실제로 보이는 당사자 정보 (바뀐 내용 비교용). 거래처 연락처는 공개 문서에 없으므로 뺀다."""
+    c, u = doc.client, doc.owner
+    return {
+        "client": " · ".join(x for x in (c.name, c.company, c.business_number) if x),
+        "provider": " · ".join(x for x in (u.business_name or u.name, u.business_number, u.phone, u.email, u.bank_account) if x),
+    }
+
+
 def _version(payload: dict) -> str:
     """문서 내용 해시. 고객이 본 내용과 승인·서명 시점의 내용이 같은지 확인하는 데 쓴다."""
     raw = json.dumps(payload, ensure_ascii=False, sort_keys=True, default=str)
@@ -158,7 +167,7 @@ class Quote(ShareSettings, Base):
             "version": self.version, "title": self.title,
             "issue_date": self.issue_date.isoformat(),
             "valid_until": self.valid_until.isoformat() if self.valid_until else None,
-            "parties": {k: " · ".join(str(x) for x in v if x) for k, v in _parties(self).items()},
+            "parties": shown_parties(self),
             "tax_mode": self.tax_mode, "notes": self.notes,
             "items": [[i.description, i.quantity, i.unit_price] for i in self.items],
             "total": self.total,

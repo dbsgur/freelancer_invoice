@@ -1,7 +1,7 @@
 """견적서 수정 전후 비교: 고객이 수정을 요청할 때 본 내용(스냅숏) → 지금 내용."""
 import json
 
-from .models import _parties
+from .models import shown_parties
 from collections import defaultdict, deque
 
 TAX_LABEL = {"vat": "부가세 10% 별도", "withholding": "원천징수 3.3%", "none": "세금 없음"}
@@ -52,7 +52,7 @@ def quote_changes(quote) -> dict | None:
             items.append({"change": "removed", "description": desc,
                           "before": {"description": desc, "quantity": qty, "unit_price": price}})
 
-    parties = {k: " · ".join(str(x) for x in v if x) for k, v in _parties(quote).items()}
+    parties = shown_parties(quote)
     extra = []  # 예전 스냅숏에는 없는 항목 — 있을 때만 비교
     if "issue_date" in snap:
         extra.append(("발행일", _date(snap["issue_date"]), _date(quote.issue_date.isoformat())))

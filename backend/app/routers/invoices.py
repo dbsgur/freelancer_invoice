@@ -215,9 +215,10 @@ def set_tax_invoice_amended(invoice_id: int, body: TaxInvoiceIn, user: CurrentUs
     if history and body.issued_on < history[-1][0]:
         raise HTTPException(422, f"앞서 기록한 수정세금계산서({history[-1][0]:%Y. %m. %d.})보다 앞선 날짜로 기록할 수 없습니다.")
     after = 0 if invoice.is_cancelled else invoice.amount
-    if after != invoice.tax_invoice_amount:  # 금액이 바뀐 수정만 이력에 (차액이 0인 기록은 신고할 것이 없다)
-        log = [[on.isoformat(), a] for on, _, a in history] + [[body.issued_on.isoformat(), after]]
-        invoice.tax_amend_log = json.dumps(log)
+    if after == invoice.tax_invoice_amount:  # 차액이 없으면 신고할 수정도 없다 (앞선 수정 기록의 날짜가 바뀌지 않게)
+        raise HTTPException(422, "세금계산서 금액과 지금 청구 금액이 같아 수정세금계산서가 필요하지 않습니다.")
+    log = [[on.isoformat(), a] for on, _, a in history] + [[body.issued_on.isoformat(), after]]
+    invoice.tax_amend_log = json.dumps(log)
     invoice.tax_invoice_amended_on = body.issued_on
     invoice.tax_invoice_amount = after
     db.commit()

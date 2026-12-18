@@ -45,7 +45,8 @@ export async function api<T>(path: string, init: RequestInit & { json?: unknown 
   if (res.status === 204) return undefined as T
   const data = await res.json().catch(() => null)
   if (!res.ok) {
-    if (res.status === 401 && token) onUnauthorized()
+    // 보낸 뒤 다른 탭에서 토큰이 바뀌었으면(비밀번호 변경 등) 옛 토큰의 401로 새 로그인을 지우지 않는다
+    if (res.status === 401 && token && token === tokenStore.get()) onUnauthorized()
     // 조회에서 422는 주소의 번호가 잘못된 경우뿐 (예: /invoices/abc) → '없음'으로
     if (res.status === 422 && (!init.method || init.method === 'GET')) throw new ApiError(404, '찾을 수 없습니다.')
     throw new ApiError(res.status, messageFrom(data, `요청에 실패했습니다 (${res.status})`))

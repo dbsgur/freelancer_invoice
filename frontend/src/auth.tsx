@@ -27,7 +27,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const loadMe = useCallback(async () => {
-    setUser(await get<User>('/auth/me'))
+    const token = tokenStore.get()
+    const me = await get<User>('/auth/me')
+    if (tokenStore.get() === token) setUser(me)  // 그사이 다른 탭에서 계정이 바뀌었으면 늦게 온 응답은 버린다
   }, [])
 
   useEffect(() => {
@@ -45,7 +47,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       get<User>('/auth/me').then((u) => {
         if (userId.current !== null && u.id !== userId.current) window.location.reload()
         else setUser(u)
-      }).catch(() => setUser(null))
+      }).catch(() => {})  // 401이면 api()가 로그아웃 처리, 네트워크 오류면 그대로 둔다
     }
     window.addEventListener('storage', onStorage)
     return () => window.removeEventListener('storage', onStorage)

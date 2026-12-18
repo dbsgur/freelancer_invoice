@@ -64,7 +64,8 @@ def update_quote(quote_id: int, body: QuoteIn, user: CurrentUser, db: DB):
         raise HTTPException(status.HTTP_409_CONFLICT, "승인된 견적서는 수정할 수 없습니다. 복제해서 새로 만드세요.")
     get_owned(db, Client, body.client_id, user)
     _apply(quote, body)
-    quote.change_request = quote.change_requested_by = quote.change_requested_at = None  # 요청 반영됨
+    # 요청 반영됨 — 메일 간격도 처음부터 (고친 뒤 고객이 다시 요청하면 바로 알린다)
+    quote.change_request = quote.change_requested_by = quote.change_requested_at = quote.change_mailed_at = None
     db.commit()
     return quote
 

@@ -295,3 +295,40 @@ def test_change_mail_not_starved_by_steady_requests(client):
         db.commit()
         client.post(f"/api/public/quotes/{tok}/request-change", json={"name": "김", "message": str(n)})
     assert len(mailer.OUTBOX) == 2
+
+
+# --- 3차 검토 ---
+def test_change_mail_after_owner_fix(client):
+    """고친 뒤 고객이 다시 요청하면 10분 안이어도 메일 (3차 검토 #1)."""
+    h = signup(client); pro(client, h); cid = make_client(client, h)
+    q = quote_with(client, h, cid, 1000)
+    tok = _share(client, h, "quotes", q["id"])
+    client.post(f"/api/public/quotes/{tok}/request-change", json={"name": "김", "message": "1"})
+    full = client.get(f"/api/quotes/{q['id']}", headers=h).json()
+    body = {"client_id": cid, "title": "고침", "issue_date": full["issue_date"], "tax_mode": full["tax_mode"],
+            "items": [{k: i[k] for k in ("description", "quantity", "unit_price")} for i in full["items"]]}
+    assert client.put(f"/api/quotes/{q['id']}", headers=h, json=body).status_code == 200
+    client.post(f"/api/public/quotes/{tok}/request-change", json={"name": "김", "message": "2"})
+    assert len(mailer.OUTBOX) == 2
+
+
+def test_diff_does_not_leak_client_contacts(client):
+    h = signup(client); pro(client, h); cid = make_client(client, h, "A사")
+    other = client.post("/api/clients", headers=h, json={"name": "B사", "company": "B사", "phone": "010-2222-3333", "email": "secret@b.com"}).json()["id"]
+    q = quote_with(client, h, cid, 1000)
+    tok = _share(client, h, "quotes", q["id"])
+    client.post(f"/api/public/quotes/{tok}/request-change", json={"name": "김", "message": "x"})
+    full = client.get(f"/api/quotes/{q['id']}", headers=h).json()
+    body = {"client_id": other, "title": full["title"], "issue_date": full["issue_date"], "tax_mode": full["tax_mode"],
+            "items": [{k: i[k] for k in ("description", "quantity", "unit_price")} for i in full["items"]]}
+    client.put(f"/api/quotes/{q['id']}", headers=h, json=body)
+    r = client.get(f"/api/public/quotes/{tok}").text
+    assert "B사" in r and "secret@b.com" not in r and "010-2222-3333" not in r
+
+
+def test_amend_without_amount_change_rejected(client):
+    h = signup(client); cid = make_client(client, h)
+    inv = inv_new(client, h, cid, amount=1100, tax_mode="vat")
+    client.patch(f"/api/invoices/{inv['id']}/tax-invoice", headers=h, json={"issued_on": today().isoformat()})
+    r = client.patch(f"/api/invoices/{inv['id']}/tax-invoice/amended", headers=h, json={"issued_on": today().isoformat()})
+    assert r.status_code == 422  # 3차 검토 #3: 차액 없는 기록이 앞선 수정의 날짜를 옮겼음
