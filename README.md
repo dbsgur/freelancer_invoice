@@ -176,7 +176,7 @@ backend/
     numbering.py     사용자·연도별 문서 번호 (삭제해도 중복 없음)
     security.py      PBKDF2 비밀번호 해시, JWT(비밀번호 바꾸면 무효), 공유 링크 PIN
     mailer.py        SMTP 발송 (미설정 시 로그) · diff.py 견적 수정 전후 비교
-  tests/             흐름 · 데이터 격리 · 요금제 · 공유 · 정기 청구 · 취소/환불 · 계정 · 버그 회귀 테스트 (94개)
+  tests/             흐름 · 데이터 격리 · 요금제 · 공유 · 정기 청구 · 취소/환불 · 계정 · 버그 회귀 테스트 (108개)
 frontend/
   src/
     pages/           화면별 컴포넌트

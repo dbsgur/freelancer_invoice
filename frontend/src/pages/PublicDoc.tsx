@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { useParams } from 'react-router-dom'
 import { ApiError, api } from '../api'
 import QuoteChanges from '../components/QuoteChanges'
@@ -14,7 +14,19 @@ const pinHeaders = (token: string): Record<string, string> => {
   const pin = sessionStorage.getItem(pinKey(token))
   return pin ? { 'X-Share-Pin': pin } : {}
 }
-const pubPost = <T,>(path: string, token: string, json: unknown) => api<T>(path, { method: 'POST', json, headers: pinHeaders(token) })
+const PIN_LOST = 'share-pin-lost'
+/** 보는 동안 비밀번호가 바뀌면 403 → 저장한 비밀번호를 지우고 문서를 다시 불러 입력 화면으로 */
+const pubPost = async <T,>(path: string, token: string, json: unknown) => {
+  try {
+    return await api<T>(path, { method: 'POST', json, headers: pinHeaders(token) })
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 403) {
+      sessionStorage.removeItem(pinKey(token))
+      window.dispatchEvent(new CustomEvent(PIN_LOST, { detail: token }))
+    }
+    throw e
+  }
+}
 
 /** 공개 문서 불러오기. 403이면 비밀번호 입력 화면으로. */
 function usePublic<T>(path: string, token: string) {
@@ -33,6 +45,12 @@ function usePublic<T>(path: string, token: string) {
       throw e
     }
   }, [path, token])
+  const { reload } = load
+  useEffect(() => {
+    const onLost = (e: Event) => { if ((e as CustomEvent).detail === token) reload() }
+    window.addEventListener(PIN_LOST, onLost)
+    return () => window.removeEventListener(PIN_LOST, onLost)
+  }, [token, reload])
   return { ...load, needPin }
 }
 

@@ -5,7 +5,7 @@ from datetime import date
 from urllib.parse import quote as urlquote
 
 from fastapi import APIRouter, Query, Response
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import selectinload
 
 from ..config import today
@@ -30,6 +30,8 @@ def split_payment(amount: int, mode: str | None) -> tuple[int, int, int]:
 
     분할·부분 입금도 입금액 기준으로 나누므로 청구서별 합계와 원 단위로 다를 수 있다.
     """
+    if amount < 0:  # 환불: 같은 금액의 입금과 정확히 상쇄되게 부호만 뒤집는다
+        return tuple(-x for x in split_payment(-amount, mode))
     if mode == "vat":
         supply = amount * 10 // 11
         return supply, amount - supply, 0
@@ -51,7 +53,8 @@ def _exact_splits(db, user_id: int, quote_ids: set[int]) -> dict[int, tuple[int,
                                           .options(selectinload(Quote.items)))}
     pays = db.execute(
         select(Payment, Invoice).join(Invoice, Payment.invoice_id == Invoice.id)
-        .where(Invoice.user_id == user_id, Invoice.quote_id.in_(quote_ids))
+        # 취소한 청구서(입금 + 취소 환불)는 견적 누적에서 빼고 입금액으로 환산한다 — 다시 낸 청구서와 섞이지 않게
+        .where(Invoice.user_id == user_id, Invoice.quote_id.in_(quote_ids), Invoice.cancelled_at.is_(None))
         .order_by(Payment.paid_at, Payment.id)
     ).all()
     cum: dict[int, list[int]] = {}  # quote_id → [누적 입금, 누적 공급가액, 누적 부가세, 누적 원천징수]
@@ -110,6 +113,9 @@ def income_csv(user: ProUser, db: DB, year: int = Query(default_factory=lambda: 
 
 def vat_split(total: int) -> tuple[int, int]:
     """부가세 포함 금액 → (공급가액, 세액). 견적서 계산(세액 = 공급가액 // 10)을 거꾸로 맞춘다."""
+    if total < 0:  # 수정세금계산서 감액분
+        supply, vat = vat_split(-total)
+        return -supply, -vat
     supply = total * 10 // 11
     while supply + supply // 10 < total:
         supply += 1
@@ -118,43 +124,62 @@ def vat_split(total: int) -> tuple[int, int]:
 
 @router.get("/vat.csv")
 def vat_csv(user: ProUser, db: DB, year: int = Query(ge=2000, le=2100), half: int = Query(ge=1, le=2)):
-    """부가세 반기 자료: 발행일 기준 부가세 청구서 + 세금계산서 발행 여부."""
+    """부가세 반기 자료: 발행일 기준 부가세 청구서 + 세금계산서 발행 여부.
+
+    세금계산서를 발행한 건은 처음 발행한 금액을 발행 기간에 두고, 감액·취소로 생긴 차액은
+    수정세금계산서 발행일이 속한 기간에 따로 둔다 (이미 신고한 기간의 자료가 바뀌지 않게).
+    """
     start, end = (date(year, 1, 1), date(year, 6, 30)) if half == 1 else (date(year, 7, 1), date(year, 12, 31))
     invoices = db.scalars(
-        select(Invoice).where(Invoice.user_id == user.id, Invoice.tax_mode == "vat",
-                              Invoice.issue_date >= start, Invoice.issue_date <= end)
-        .options(selectinload(Invoice.client)).order_by(Invoice.issue_date, Invoice.id)
+        select(Invoice).where(
+            Invoice.user_id == user.id, Invoice.tax_mode == "vat",
+            or_(Invoice.issue_date.between(start, end), Invoice.tax_invoice_amended_on.between(start, end)),
+        ).options(selectinload(Invoice.client)).order_by(Invoice.issue_date, Invoice.id)
     ).all()
+    rows: list[tuple] = []  # (정렬 날짜, 청구서 발행일, 세금계산서 칸, 청구서, 금액, 비고)
+    for inv in invoices:
+        issued = inv.tax_invoice_issued_on is not None
+        original = inv.tax_invoice_issued_amount if inv.tax_invoice_issued_amount is not None else inv.tax_invoice_amount
+        if start <= inv.issue_date <= end:
+            if issued:
+                note = []
+                if inv.is_cancelled:
+                    note.append("청구 취소")
+                if inv.tax_invoice_amended_on:
+                    note.append(f"수정세금계산서 {inv.tax_invoice_amended_on.isoformat()} (차액은 그 기간 자료에)")
+                if inv.needs_tax_amend:
+                    note.append(f"수정세금계산서 필요 (지금 청구 금액 {0 if inv.is_cancelled else inv.amount:,}원)")
+                rows.append((inv.issue_date, inv.issue_date, inv.tax_invoice_issued_on.isoformat(), inv, original or 0, note))
+            elif not inv.is_cancelled:  # 세금계산서 없이 취소한 건은 신고 대상이 아니다
+                rows.append((inv.issue_date, inv.issue_date, "미발행", inv, inv.amount, []))
+        amended = inv.tax_invoice_amended_on
+        if issued and amended and start <= amended <= end and original is not None:
+            delta = (inv.tax_invoice_amount or 0) - original
+            if delta:
+                note = [f"수정세금계산서 (처음 발행 {inv.tax_invoice_issued_on.isoformat()} · {original:,}원)"]
+                if inv.is_cancelled:
+                    note.append("청구 취소")
+                rows.append((amended, inv.issue_date, amended.isoformat(), inv, delta, note))
+
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow(["청구서 발행일", "세금계산서 발행일", "거래처(상호)", "거래처 사업자번호", "청구서 번호", "청구 제목",
                 "공급가액", "세액", "합계", "비고"])
     tot = [0, 0, 0]
-    for inv in invoices:
-        # 세금계산서 없이 취소한 청구서는 신고 대상이 아니다
-        if inv.is_cancelled and inv.tax_invoice_issued_on is None:
-            continue
-        amount = 0 if inv.is_cancelled else inv.amount
+    for _, issue, tax_col, inv, amount, note in sorted(rows, key=lambda r: (r[0], r[3].id)):
         supply, vat = vat_split(amount)
         for k, v in enumerate((supply, vat, amount)):
             tot[k] += v
-        note = []
-        if inv.is_cancelled:
-            note.append("청구 취소")
-        if inv.tax_invoice_amended_on:
-            note.append(f"수정세금계산서 {inv.tax_invoice_amended_on.isoformat()}")
-        if inv.needs_tax_amend:
-            note.append(f"수정세금계산서 필요 (발행 금액 {inv.tax_invoice_amount:,}원)")
         w.writerow([_cell(x) for x in (
-            inv.issue_date.isoformat(),
-            inv.tax_invoice_issued_on.isoformat() if inv.tax_invoice_issued_on else "미발행",
+            issue.isoformat(), tax_col,
             inv.client.company or inv.client.name, inv.client.business_number or "사업자번호 없음",
             inv.number, inv.title, supply, vat, amount, " · ".join(note),
         )])
     w.writerow([])
     w.writerow(["합계", "", "", "", "", "", *tot, ""])
     w.writerow([f"※ {year}년 {'1기(1~6월)' if half == 1 else '2기(7~12월)'} · 부가세 포함 청구서만 · 발행일 기준. "
-                "세금계산서 '미발행' 건은 홈택스에서 발행 여부를 확인하세요. 금액은 감액·취소를 반영한 현재 청구 금액입니다."])
+                "세금계산서 '미발행' 건은 홈택스에서 발행 여부를 확인하세요. 발행한 건은 처음 발행 금액, "
+                "감액·취소 차액은 수정세금계산서 발행일이 속한 기간에 들어갑니다."])
     filename = f"랜서노트_{year}_{half}기_부가세.csv"
     return Response(
         content="\ufeff" + buf.getvalue(),

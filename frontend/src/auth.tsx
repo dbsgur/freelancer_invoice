@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
-import { get, post, setUnauthorizedHandler, tokenStore } from './api'
+import { TOKEN_KEY, get, post, setUnauthorizedHandler, tokenStore } from './api'
 import type { User } from './types'
 
 type AuthCtx = {
@@ -32,6 +32,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUnauthorizedHandler(logout)
     if (tokenStore.get()) loadMe().catch(logout).finally(() => setLoading(false))
   }, [loadMe, logout])
+
+  // 다른 탭에서 로그아웃·다른 계정 로그인·비밀번호 재설정을 하면 이 탭도 따라간다
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== TOKEN_KEY && e.key !== null) return
+      // 새 토큰이면 다시 불러온다 — 다른 계정일 수 있으니 화면의 데이터까지 새로
+      if (tokenStore.get()) window.location.reload()
+      else setUser(null)
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [])
 
   const login = async (email: string, password: string) => {
     const { access_token } = await post<{ access_token: string }>('/auth/login', { email, password })

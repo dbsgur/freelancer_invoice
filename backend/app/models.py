@@ -47,7 +47,7 @@ class User(Base):
     notify_email: Mapped[bool | None] = mapped_column(nullable=True, default=True)
     # 비밀번호를 바꾸면 올려서 이전에 발급한 로그인 토큰을 모두 무효로 만든다
     token_version: Mapped[int | None] = mapped_column(Integer, nullable=True, default=0)
-    reset_token_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)  # 비밀번호 재설정 (sha256)
+    reset_token_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)  # 비밀번호 재설정 (sha256)
     reset_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
@@ -267,8 +267,10 @@ class Invoice(ShareSettings, Base):
     share_token: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
     shared_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     tax_invoice_issued_on: Mapped[date | None] = mapped_column(Date, nullable=True)  # 세금계산서 발행일
-    # 세금계산서에 적힌 합계 — 청구 금액이 바뀌거나 취소되면 달라지므로 수정세금계산서가 필요하다
+    # 세금계산서로 신고된 합계(수정 반영) — 청구 금액이 바뀌거나 취소되면 달라지므로 수정세금계산서가 필요하다
     tax_invoice_amount: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    # 처음 발행한 세금계산서의 합계 — 부가세 자료에서 원래 기간엔 이 금액, 차액은 수정 발행일 기간에
+    tax_invoice_issued_amount: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     tax_invoice_amended_on: Mapped[date | None] = mapped_column(Date, nullable=True)  # 마지막 수정세금계산서
     # 청구 취소: 지우지 않고 남긴다 (번호·세금계산서·고객에게 보낸 링크의 기록)
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -286,7 +288,7 @@ class Invoice(ShareSettings, Base):
     def is_installment(self) -> bool:
         """견적서를 나눠 청구한 회차(착수금·잔금)인지 — 이런 청구서는 '매달 반복' 대상이 아니다."""
         q = self.quote_ref
-        return q is not None and (self.amount < q.total or len(q.invoices) > 1)
+        return q is not None and (self.amount < q.total or len(q.live_invoices) > 1)
 
     @property
     def is_cancelled(self) -> bool:

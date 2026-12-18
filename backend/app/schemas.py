@@ -53,12 +53,13 @@ class UserOut(ORM):
 
 
 class ProfileIn(BaseModel):
-    name: str = Field(min_length=1, max_length=100)
-    business_name: str = ""
-    business_number: str = ""
-    phone: str = ""
-    bank_account: str = ""
-    notify_email: bool | None = None  # 안 보내면 그대로
+    """보낸 항목만 바꾼다 (알림 켜기/끄기처럼 한 항목만 보내도 나머지는 그대로)."""
+    name: str | None = Field(None, min_length=1, max_length=100)
+    business_name: str | None = None
+    business_number: str | None = None
+    phone: str | None = None
+    bank_account: str | None = None
+    notify_email: bool | None = None
 
 
 Password = Annotated[str, Field(min_length=8, max_length=128)]
@@ -354,6 +355,7 @@ class InvoiceOut(ShareOut, ORM):
     cancel_reason: str | None = None
     refunded_amount: int = 0
     tax_invoice_amount: int | None = None
+    tax_invoice_issued_amount: int | None = None
     tax_invoice_amended_on: date | None = None
     needs_tax_amend: bool = False
 

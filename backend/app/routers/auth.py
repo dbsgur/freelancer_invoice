@@ -3,7 +3,7 @@ from datetime import date, datetime, timedelta, timezone
 from urllib.parse import quote as urlquote
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Response, status
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from .. import mailer
 from ..config import APP_URL, today
@@ -16,6 +16,7 @@ from ..schemas import (ContractTemplateIn, ContractTemplateOut, ForgotIn, LoginI
 from ..security import (create_token, hash_password, new_reset_token, reset_token_hash, verify_password)
 
 RESET_VALID_MINUTES = 30
+RESET_RESEND_MINUTES = 5  # 이 안에 다시 요청하면 새 메일을 보내지 않는다 (남의 메일함 폭탄 방지)
 
 # 없는 이메일도 같은 시간만큼 해시를 계산해, 응답 시간으로 가입 여부를 알 수 없게 한다.
 _DUMMY_HASH = hash_password("timing-equalizer")
@@ -32,6 +33,10 @@ def signup(body: SignupIn, db: DB):
     db.add(user)
     db.commit()
     return _token_for(user)
+
+
+def _aware(dt: datetime) -> datetime:
+    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt  # SQLite는 시간대를 저장하지 않음 → UTC
 
 
 def _token_for(user: User) -> TokenOut:
@@ -54,8 +59,9 @@ def me(user: CurrentUser):
 
 @router.put("/me", response_model=UserOut)
 def update_me(body: ProfileIn, user: CurrentUser, db: DB):
-    for k, v in body.model_dump(exclude_none=True).items():
-        setattr(user, k, v)
+    for k, v in body.model_dump(exclude_unset=True).items():
+        if v is not None:  # null 은 '그대로'
+            setattr(user, k, v)
     db.commit()
     return user
 
@@ -80,10 +86,15 @@ def change_password(body: PasswordChangeIn, user: CurrentUser, db: DB):
 def forgot_password(body: ForgotIn, background: BackgroundTasks, db: DB):
     """재설정 메일 요청. 가입 여부를 알 수 없게 항상 같은 응답."""
     user = db.scalar(select(User).where(User.email == body.email.lower()))
+    now = datetime.now(timezone.utc)
+    if user is not None and user.reset_expires_at is not None:
+        issued = _aware(user.reset_expires_at) - timedelta(minutes=RESET_VALID_MINUTES)
+        if now - issued < timedelta(minutes=RESET_RESEND_MINUTES):
+            return {"ok": True}  # 방금 보낸 메일을 쓰면 된다
     if user is not None:
         token, digest = new_reset_token()
         user.reset_token_hash = digest  # 새로 요청하면 이전 링크는 무효
-        user.reset_expires_at = datetime.now(timezone.utc) + timedelta(minutes=RESET_VALID_MINUTES)
+        user.reset_expires_at = now + timedelta(minutes=RESET_VALID_MINUTES)
         db.commit()
         background.add_task(
             mailer.send, user.email, "[랜서노트] 비밀번호 재설정 안내",
@@ -97,11 +108,15 @@ def forgot_password(body: ForgotIn, background: BackgroundTasks, db: DB):
 
 @router.post("/password/reset", response_model=TokenOut)
 def reset_password(body: ResetIn, db: DB):
-    user = db.scalar(select(User).where(User.reset_token_hash == reset_token_hash(body.token)))
-    expires = user.reset_expires_at if user else None
-    if expires is not None and expires.tzinfo is None:  # SQLite는 시간대를 저장하지 않음 → UTC
-        expires = expires.replace(tzinfo=timezone.utc)
-    if user is None or expires is None or expires < datetime.now(timezone.utc):
+    digest = reset_token_hash(body.token)
+    user = db.scalar(select(User).where(User.reset_token_hash == digest))
+    expires = _aware(user.reset_expires_at) if user and user.reset_expires_at else None
+    # 링크는 한 번만: 토큰을 먼저 원자적으로 지운다 — 동시에 두 번 눌러도 한 요청만 통과
+    used = expires is not None and expires >= datetime.now(timezone.utc) and db.execute(
+        update(User).where(User.id == user.id, User.reset_token_hash == digest)
+        .values(reset_token_hash=None, reset_expires_at=None)).rowcount == 1
+    if not used:
+        db.rollback()
         raise HTTPException(400, "링크가 만료되었거나 이미 사용되었습니다. 비밀번호 재설정을 다시 요청해 주세요.")
     _set_password(user, body.password)
     db.commit()

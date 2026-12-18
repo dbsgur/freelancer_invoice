@@ -340,6 +340,17 @@ def _reset_token_from_mail() -> str:
     return body.split("reset-password?token=")[1].split()[0]
 
 
+def _age_reset(minutes: int) -> None:
+    """재설정 링크를 minutes 분 전에 발급한 것으로 돌린다."""
+    from app.db import get_db
+    from app.main import app
+    from app.models import User
+    db = next(app.dependency_overrides[get_db]())
+    u = db.get(User, 1)
+    u.reset_expires_at = u.reset_expires_at - timedelta(minutes=minutes)
+    db.commit()
+
+
 def test_password_reset_flow(client):
     signup(client)
     # 없는 이메일도 같은 응답, 메일은 안 감
@@ -348,7 +359,12 @@ def test_password_reset_flow(client):
     assert client.post("/api/auth/password/forgot", json={"email": "A@example.com"}).status_code == 202
     assert mailer.OUTBOX[-1]["to"] == "a@example.com"
     first = _reset_token_from_mail()
+    # 5분 안에 다시 요청하면 메일을 또 보내지 않는다 (메일함 폭탄 방지) — 처음 링크가 그대로 유효
     client.post("/api/auth/password/forgot", json={"email": "a@example.com"})
+    assert len(mailer.OUTBOX) == 1
+    _age_reset(minutes=6)
+    client.post("/api/auth/password/forgot", json={"email": "a@example.com"})
+    assert len(mailer.OUTBOX) == 2
     token = _reset_token_from_mail()
     # 새로 요청하면 이전 링크는 무효
     assert client.post("/api/auth/password/reset", json={"token": first, "password": "brandnew123"}).status_code == 400
@@ -364,13 +380,7 @@ def test_password_reset_expires(client):
     signup(client)
     client.post("/api/auth/password/forgot", json={"email": "a@example.com"})
     token = _reset_token_from_mail()
-    from app.db import get_db
-    from app.main import app
-    from app.models import User
-    db = next(app.dependency_overrides[get_db]())
-    u = db.get(User, 1)
-    u.reset_expires_at = u.reset_expires_at - timedelta(hours=1)
-    db.commit()
+    _age_reset(minutes=60)
     assert client.post("/api/auth/password/reset", json={"token": token, "password": "brandnew123"}).status_code == 400
 
 

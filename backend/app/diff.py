@@ -20,21 +20,33 @@ def quote_changes(quote) -> dict | None:
     if snap.get("version") == quote.version:
         return None
 
+    # 1) 똑같은 줄(이름·수량·단가)부터 짝짓고, 2) 남은 것끼리 이름으로 짝짓는다.
+    #    같은 이름 줄이 여러 개일 때 순서가 바뀌었다고 '바뀜'으로 잘못 표시하지 않게.
+    left = [tuple(x) for x in snap["items"]]
+    rows: list[dict | None] = [None] * len(quote.items)
+    for n, i in enumerate(quote.items):
+        key = (i.description, i.quantity, i.unit_price)
+        if key in left:
+            left.remove(key)
+            rows[n] = {"change": "same", "before": key}
     pool: dict[str, deque] = defaultdict(deque)
-    for desc, qty, price in snap["items"]:
+    for desc, qty, price in left:
         pool[desc].append((qty, price))
     items = []
-    for i in quote.items:
+    for n, i in enumerate(quote.items):
         after = {"description": i.description, "quantity": i.quantity, "unit_price": i.unit_price}
-        if pool[i.description]:
+        row = rows[n]
+        if row is None and pool[i.description]:
             qty, price = pool[i.description].popleft()
-            same = (qty, price) == (i.quantity, i.unit_price)
-            items.append({"change": "same" if same else "changed", "description": i.description, "after": after,
-                          "before": {"description": i.description, "quantity": qty, "unit_price": price}})
-        else:
+            row = {"change": "changed", "before": (i.description, qty, price)}
+        if row is None:
             items.append({"change": "added", "description": i.description, "after": after})
-    for desc, left in pool.items():
-        for qty, price in left:
+            continue
+        desc, qty, price = row["before"]
+        items.append({"change": row["change"], "description": i.description, "after": after,
+                      "before": {"description": desc, "quantity": qty, "unit_price": price}})
+    for desc, rest in pool.items():
+        for qty, price in rest:
             items.append({"change": "removed", "description": desc,
                           "before": {"description": desc, "quantity": qty, "unit_price": price}})
 
@@ -47,6 +59,9 @@ def quote_changes(quote) -> dict | None:
     ):
         if before != after:
             fields.append({"label": label, "before": before, "after": after})
+
+    if not fields and all(x["change"] == "same" for x in items) and snap["total"] == quote.total:
+        return None  # 저장만 다시 했고 고객에게 보이는 내용은 그대로
 
     return {
         "requested_at": snap.get("requested_at"), "requested_by": snap.get("requested_by"),

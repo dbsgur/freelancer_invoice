@@ -145,7 +145,7 @@ export default function InvoiceDetail() {
       </div>
 
       {(inv.balance > 0 || inv.share_token) && (
-        <ShareBox kind="invoice" id={inv.id} title={inv.title} token={inv.share_token} share={inv} doneBy={null} doneAt={null}
+        <ShareBox key={`invoice-${inv.id}`} kind="invoice" id={inv.id} title={inv.title} token={inv.share_token} share={inv} doneBy={null} doneAt={null}
           disabled={cancelled ? '취소된 청구서예요.' : inv.balance <= 0 ? '입금이 끝난 청구서예요.' : undefined} onChange={(u) => setData(u as Invoice)} />
       )}
 
@@ -239,7 +239,7 @@ export default function InvoiceDetail() {
       <article className="doc print-only">
         <div className="doc-head">
           <div>
-            <h1>청 구 서</h1>
+            <h1>청 구 서{cancelled && ' (취소)'}</h1>
             <div className="doc-no">No. {inv.number}</div>
           </div>
           <div className="right small">
@@ -263,7 +263,7 @@ export default function InvoiceDetail() {
           </div>
         </div>
         <div className="doc-total">
-          <span>{inv.title} — 아래 금액을 청구합니다.</span>
+          <span>{inv.title} — {cancelled ? `청구가 취소되었습니다${inv.cancel_reason ? ` (${inv.cancel_reason})` : ''}.` : '아래 금액을 청구합니다.'}</span>
           <strong>{won(inv.balance)}</strong>
         </div>
         <table>
@@ -273,6 +273,7 @@ export default function InvoiceDetail() {
               <tr key={p.id}><td className="muted">{p.amount < 0 ? '환불' : '기입금'} {fmtDate(p.paid_at)} {p.memo && `(${p.memo})`}</td>
                 <td className="num muted">{p.amount < 0 ? `+${won(-p.amount)}` : won(-p.amount)}</td></tr>
             ))}
+            {cancelled && <tr><td className="muted">청구 취소 {fmtDateTime(inv.cancelled_at)}</td><td className="num muted">{won(-inv.amount)}</td></tr>}
             <tr><td><strong>남은 청구 금액</strong></td><td className="num"><strong>{won(inv.balance)}</strong></td></tr>
           </tbody>
         </table>

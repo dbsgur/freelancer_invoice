@@ -1,4 +1,4 @@
-const TOKEN_KEY = 'lancer_token'
+export const TOKEN_KEY = 'lancer_token'
 
 export const tokenStore = {
   get: () => localStorage.getItem(TOKEN_KEY),

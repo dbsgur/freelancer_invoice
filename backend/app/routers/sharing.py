@@ -8,7 +8,7 @@ import secrets
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, status
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 
 from .. import mailer, transitions
 from ..config import APP_URL, today
@@ -21,6 +21,7 @@ from ..security import hash_pin, verify_pin
 
 PIN_MAX_FAILS = 5  # 연속으로 이만큼 틀리면
 PIN_LOCK_MINUTES = 15  # 이만큼 잠근다
+CHANGE_MAIL_EVERY_MINUTES = 10  # 수정 요청 알림 메일은 이 간격보다 자주 보내지 않는다 (링크만 있으면 누구나 보낼 수 있으므로)
 
 router = APIRouter(tags=["sharing"])
 
@@ -32,6 +33,14 @@ def _token() -> str:
 def _ip(request: Request) -> str:
     # 프록시 뒤에 배포하면 X-Forwarded-For 를 신뢰하도록 uvicorn --proxy-headers 설정 필요
     return request.client.host if request.client else ""
+
+
+def _new_link(obj) -> None:
+    """링크를 새로 만들 때: 이미 지난 만료일은 지운다 (끊었다 다시 만든 링크가 바로 막히지 않게)."""
+    if obj.share_token is None:
+        obj.share_token = _token()
+        if obj.share_expired:
+            obj.share_expires_on = None
 
 
 def _provider(user: User) -> Provider:
@@ -47,7 +56,7 @@ def share_quote(quote_id: int, user: ProUser, db: DB):
     quote = get_owned(db, Quote, quote_id, user)
     if quote.status == "rejected":
         raise HTTPException(status.HTTP_409_CONFLICT, "거절된 견적서는 공유할 수 없습니다.")
-    quote.share_token = quote.share_token or _token()
+    _new_link(quote)
     if quote.status == "draft":
         quote.status = "sent"
     quote.sent_at = quote.sent_at or datetime.now(timezone.utc)
@@ -68,7 +77,8 @@ def share_contract(contract_id: int, user: ProUser, db: DB):
     contract = get_owned(db, Contract, contract_id, user)
     if contract.status == "cancelled":
         raise HTTPException(status.HTTP_409_CONFLICT, "해지된 계약서는 공유할 수 없습니다.")
-    contract.share_token = contract.share_token or _token()
+    _amendment_signable(contract)
+    _new_link(contract)
     contract.shared_at = contract.shared_at or datetime.now(timezone.utc)  # 을의 동의 시각
     if contract.status == "draft":
         contract.status = "sent"
@@ -92,7 +102,8 @@ _OUTS = {"quotes": QuoteOut, "contracts": ContractOut, "invoices": InvoiceOut}
 def _share_settings(kind: str):
     def endpoint(doc_id: int, body: ShareSettingsIn, user: ProUser, db: DB):
         obj = get_owned(db, _MODELS[kind], doc_id, user)
-        if body.expires_on is not None and body.expires_on < today():
+        # 바꿀 때만 검사 — 이미 지난 만료일을 그대로 둔 채 비밀번호만 바꾸는 건 된다
+        if body.expires_on != obj.share_expires_on and body.expires_on is not None and body.expires_on < today():
             raise HTTPException(422, "만료일은 오늘 이후로 정해 주세요.")
         obj.share_expires_on = body.expires_on
         if body.pin:
@@ -128,28 +139,53 @@ def _by_token(db, model, token: str, request: Request):
     return obj
 
 
+def _locked(until: datetime, now: datetime) -> HTTPException:
+    left = max(1, int((_aware(until) - now).total_seconds() // 60) + 1)
+    return HTTPException(status.HTTP_429_TOO_MANY_REQUESTS,
+                         f"비밀번호를 여러 번 틀려 잠겼습니다. {left}분 뒤에 다시 시도해 주세요.")
+
+
 def _check_pin(db, obj, pin: str) -> None:
-    """비밀번호가 걸린 링크. 401은 로그인 만료로 처리되므로 403으로 알린다."""
-    now = datetime.now(timezone.utc)
-    if obj.share_locked_until and _aware(obj.share_locked_until) > now:
-        left = max(1, int((_aware(obj.share_locked_until) - now).total_seconds() // 60) + 1)
-        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS,
-                            f"비밀번호를 여러 번 틀려 잠겼습니다. {left}분 뒤에 다시 시도해 주세요.")
+    """비밀번호가 걸린 링크. 401은 로그인 만료로 처리되므로 403으로 알린다.
+
+    시도 횟수는 비밀번호를 확인하기 *전에* DB에서 원자적으로 올린다 — 요청이 동시에 몰려와도
+    잠기기 전까지 확인되는 비밀번호는 최대 PIN_MAX_FAILS개다.
+    """
+    model, now = type(obj), datetime.now(timezone.utc)
+    row = model.id == obj.id
+    if obj.share_locked_until:
+        if _aware(obj.share_locked_until) > now:
+            raise _locked(obj.share_locked_until, now)
+        # 잠금이 풀린 뒤 첫 요청: 횟수를 처음부터 (동시에 와도 한 번만 초기화된다)
+        db.execute(update(model).where(row, model.share_pin_fails >= PIN_MAX_FAILS)
+                   .values(share_pin_fails=0, share_locked_until=None))
+        db.commit()
     if not pin:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "비밀번호가 걸린 문서입니다. 받으신 비밀번호를 입력해 주세요.")
-    if verify_pin(pin, obj.share_pin_hash):
-        if obj.share_pin_fails:
-            obj.share_pin_fails = 0
-            db.commit()
-        return
-    fails = (obj.share_pin_fails or 0) + 1
-    if fails >= PIN_MAX_FAILS:
-        obj.share_pin_fails, obj.share_locked_until = 0, now + timedelta(minutes=PIN_LOCK_MINUTES)
-    else:
-        obj.share_pin_fails = fails
+    tries = db.execute(update(model).where(row)
+                       .values(share_pin_fails=func.coalesce(model.share_pin_fails, 0) + 1)
+                       .returning(model.share_pin_fails)).scalar_one()
     db.commit()
+    until = now + timedelta(minutes=PIN_LOCK_MINUTES)
+    if tries > PIN_MAX_FAILS:  # 다른 요청이 마지막 기회를 썼다
+        db.execute(update(model).where(row, model.share_locked_until.is_(None)).values(share_locked_until=until))
+        db.commit()
+        raise _locked(until, now)
+    if verify_pin(pin, obj.share_pin_hash):
+        db.execute(update(model).where(row).values(share_pin_fails=0))
+        db.commit()
+        return
+    if tries == PIN_MAX_FAILS:
+        db.execute(update(model).where(row).values(share_locked_until=until))
+        db.commit()
     raise HTTPException(status.HTTP_403_FORBIDDEN,
                         f"비밀번호가 맞지 않습니다. ({PIN_MAX_FAILS}번 틀리면 {PIN_LOCK_MINUTES}분 동안 잠겨요)")
+
+
+def _amendment_signable(c: Contract) -> None:
+    """변경 계약서는 원계약이 서명된 상태일 때만 서명받는다 (해지된 계약의 변경은 의미가 없다)."""
+    if c.parent_id is not None and (c.parent is None or c.parent.status != "signed"):
+        raise HTTPException(status.HTTP_409_CONFLICT, "원계약이 해지되었거나 없어서 이 변경 계약서는 진행할 수 없습니다.")
 
 
 def _notify(background: BackgroundTasks, db, doc, subject: str, lines: list[str], path: str) -> None:
@@ -212,7 +248,7 @@ def share_invoice(invoice_id: int, user: ProUser, db: DB):
     invoice = get_owned(db, Invoice, invoice_id, user)
     if invoice.is_cancelled:
         raise HTTPException(status.HTTP_409_CONFLICT, "취소된 청구서는 공유할 수 없습니다.")
-    invoice.share_token = invoice.share_token or _token()
+    _new_link(invoice)
     invoice.shared_at = invoice.shared_at or datetime.now(timezone.utc)
     db.commit()
     return invoice
@@ -297,6 +333,8 @@ def public_request_change(token: str, body: ChangeRequestIn, request: Request, b
     if q.status not in ("draft", "sent"):
         raise HTTPException(status.HTTP_409_CONFLICT, "이미 처리된 견적서입니다.")
     now = datetime.now(timezone.utc)
+    prev = q.change_requested_at
+    mail = prev is None or now - _aware(prev) >= timedelta(minutes=CHANGE_MAIL_EVERY_MINUTES)
     q.change_request = body.message
     q.change_requested_by = body.name
     q.change_requested_at = now
@@ -304,9 +342,10 @@ def public_request_change(token: str, body: ChangeRequestIn, request: Request, b
     q.change_snapshot = json.dumps({**q.snapshot(), "requested_at": now.isoformat(), "requested_by": body.name,
                                     "message": body.message}, ensure_ascii=False)
     db.commit()
-    _notify(background, db, q, f"{_who(q)}에서 견적 수정을 요청했어요 — {q.title}",
-            [f"{body.name}님이 '{q.title}' ({q.number}) 견적서에 수정을 요청했습니다.", "", body.message, "",
-             "견적서를 고쳐 저장하면 같은 링크에서 바뀐 부분이 표시됩니다."], f"/quotes/{q.id}")
+    if mail:  # 같은 견적에 연달아 오면 저장만 하고 메일은 한 번 (대시보드·견적서 화면에는 최신 요청이 보인다)
+        _notify(background, db, q, f"{_who(q)}에서 견적 수정을 요청했어요 — {q.title}",
+                [f"{body.name}님이 '{q.title}' ({q.number}) 견적서에 수정을 요청했습니다.", "", body.message, "",
+                 "견적서를 고쳐 저장하면 같은 링크에서 바뀐 부분이 표시됩니다."], f"/quotes/{q.id}")
     return _public_quote(q, db)
 
 
@@ -321,6 +360,7 @@ def public_sign(token: str, body: SignIn, request: Request, background: Backgrou
     if c.status == "signed":
         raise HTTPException(status.HTTP_409_CONFLICT, "이미 서명된 계약서입니다.")
     _same_version(c, body.version)
+    _amendment_signable(c)
     transitions.check(transitions.CONTRACT, c.status, "signed")
     c.status = "signed"
     c.signed_at = c.signed_at or today()

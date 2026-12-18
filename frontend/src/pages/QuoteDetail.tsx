@@ -75,7 +75,7 @@ export default function QuoteDetail() {
         </div>
       )}
       {q.changes && !q.change_request && <QuoteChanges changes={q.changes} viewer="owner" />}
-      <ShareBox kind="quote" id={q.id} title={q.title} token={q.share_token} share={q} doneBy={q.accepted_by} doneAt={q.accepted_at}
+      <ShareBox key={`quote-${q.id}`} kind="quote" id={q.id} title={q.title} token={q.share_token} share={q} doneBy={q.accepted_by} doneAt={q.accepted_at}
         disabled={q.status === 'rejected' ? '거절된 견적서는 공유할 수 없어요.' : undefined}
         onChange={(u) => setData(u as Quote)} />
 

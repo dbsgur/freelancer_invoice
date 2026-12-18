@@ -108,6 +108,18 @@ def run(engine: Engine, metadata: MetaData | None = None) -> list[str]:
             )).rowcount
             if n:
                 applied.append(f"backfill invoices.tax_invoice_amount x{n}")
+        if "tax_invoice_issued_amount" in _columns(inspect(conn), "invoices"):
+            n = conn.execute(text(
+                "UPDATE invoices SET tax_invoice_issued_amount = tax_invoice_amount "
+                "WHERE tax_invoice_issued_on IS NOT NULL AND tax_invoice_issued_amount IS NULL"
+            )).rowcount
+            if n:
+                applied.append(f"backfill invoices.tax_invoice_issued_amount x{n}")
+
+        # 기존 테이블에 붙인 컬럼의 인덱스 (create_all은 이미 있는 테이블엔 인덱스를 만들지 않는다)
+        for table, col in (("users", "reset_token_hash"), ("contracts", "parent_id")):
+            if col in _columns(inspect(conn), table):
+                conn.execute(text(f"CREATE INDEX IF NOT EXISTS ix_{table}_{col} ON {table} ({col})"))
 
         # 4) 금액 컬럼 BIGINT — SQLite INTEGER는 이미 64비트라 PostgreSQL에서만 필요
         if dialect == "postgresql":

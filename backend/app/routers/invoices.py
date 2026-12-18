@@ -107,8 +107,9 @@ def update_invoice(invoice_id: int, body: InvoiceIn, user: CurrentUser, db: DB):
         raise HTTPException(status.HTTP_409_CONFLICT, "청구 금액이 이미 받은 금액보다 작을 수 없습니다.")
     if invoice.payments and body.issue_date > min(p.paid_at for p in invoice.payments):
         raise HTTPException(422, "발행일을 첫 입금일보다 뒤로 옮길 수 없습니다.")
-    if body.tax_mode != "vat":  # 세금계산서는 부가세 청구서에만
-        invoice.tax_invoice_issued_on = invoice.tax_invoice_amount = invoice.tax_invoice_amended_on = None
+    if body.tax_mode != invoice.tax_mode and invoice.tax_invoice_issued_on is not None:
+        # 발행한 세금계산서 기록이 조용히 사라지지 않게 (화면에서도 막혀 있다)
+        raise HTTPException(status.HTTP_409_CONFLICT, "세금계산서를 발행한 청구서는 세금 방식을 바꿀 수 없습니다. 발행 기록을 먼저 지우세요.")
     year_changed = body.issue_date.year != invoice.issue_date.year
     for k, v in body.model_dump().items():
         setattr(invoice, k, v)
@@ -186,10 +187,16 @@ def set_tax_invoice(invoice_id: int, body: TaxInvoiceIn, user: CurrentUser, db: 
             raise HTTPException(422, "아직 오지 않은 날짜로 기록할 수 없습니다.")
         if body.issued_on < invoice.issue_date:
             raise HTTPException(422, "세금계산서 발행일은 청구서 발행일 이후여야 합니다.")
-    invoice.tax_invoice_issued_on = body.issued_on
-    # 발행한 세금계산서의 금액 — 이후 감액·취소되면 수정세금계산서가 필요하다고 알린다
-    invoice.tax_invoice_amount = invoice.amount if body.issued_on else None
-    invoice.tax_invoice_amended_on = None
+    if body.issued_on is None:  # 발행 기록 지우기
+        invoice.tax_invoice_issued_on = invoice.tax_invoice_amended_on = None
+        invoice.tax_invoice_amount = invoice.tax_invoice_issued_amount = None
+    elif invoice.tax_invoice_issued_on is None:  # 새로 발행: 이 금액으로 발행했다
+        invoice.tax_invoice_issued_on = body.issued_on
+        invoice.tax_invoice_amount = invoice.tax_invoice_issued_amount = invoice.amount
+    else:  # 발행일만 고침 — 발행 금액·수정 발행 기록은 그대로 (수정세금계산서 필요 표시가 사라지지 않게)
+        if invoice.tax_invoice_amended_on and body.issued_on > invoice.tax_invoice_amended_on:
+            raise HTTPException(422, "발행일은 수정세금계산서 발행일보다 늦을 수 없습니다.")
+        invoice.tax_invoice_issued_on = body.issued_on
     db.commit()
     return invoice
 

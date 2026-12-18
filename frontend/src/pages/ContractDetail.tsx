@@ -107,7 +107,7 @@ export default function ContractDetail() {
               </div>}
         </div>
       )}
-      <ShareBox kind="contract" id={c.id} title={c.title} token={c.share_token} share={c} doneBy={c.signed_by} doneAt={c.signed_at_time}
+      <ShareBox key={`contract-${c.id}`} kind="contract" id={c.id} title={c.title} token={c.share_token} share={c} doneBy={c.signed_by} doneAt={c.signed_at_time}
         disabled={c.status === 'cancelled' ? '해지된 계약서는 공유할 수 없어요.' : dirty ? '저장하지 않은 변경이 있어요. 먼저 저장한 뒤 공유하세요.' : undefined}
         onChange={(u) => { if (dirty) keepDraft.current = draft; setData(u as Contract) }} />
 

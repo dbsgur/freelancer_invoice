@@ -68,7 +68,9 @@ def client_summary(client_id: int, user: CurrentUser, db: DB):
     invoices = db.scalars(select(Invoice).where(Invoice.client_id == client.id)
                           .options(selectinload(Invoice.payments)).order_by(Invoice.issue_date.desc())).all()
     # 완납된 청구서만: 발행일 → 마지막 입금일
-    paid = [(i, max(p.paid_at for p in i.payments)) for i in invoices if i.status == "paid" and i.payments]
+    # 환불 기록(음수)은 '입금을 마친 날'이 아니므로 뺀다
+    paid = [(i, max(p.paid_at for p in i.payments if p.amount > 0))
+            for i in invoices if i.status == "paid" and any(p.amount > 0 for p in i.payments)]
     days = [(done - i.issue_date).days for i, done in paid]
     late = [(done - i.due_date).days for i, done in paid]
     return ClientSummaryOut(

@@ -7,6 +7,7 @@ from ..config import today
 from ..deps import DB, CurrentUser, get_owned
 from ..models import Client, Contract, Quote
 from ..schemas import ContractIn, ContractOut, StatusIn
+from .sharing import _amendment_signable
 
 router = APIRouter(prefix="/api/contracts", tags=["contracts"])
 
@@ -35,7 +36,7 @@ def list_contracts(user: CurrentUser, db: DB):
     return db.scalars(
         select(Contract)
         .where(Contract.user_id == user.id)
-        .options(selectinload(Contract.client))
+        .options(selectinload(Contract.client), selectinload(Contract.parent), selectinload(Contract.amendments))
         .order_by(Contract.id.desc())
     ).all()
 
@@ -59,6 +60,8 @@ def update_contract(contract_id: int, body: ContractIn, user: CurrentUser, db: D
     contract = get_owned(db, Contract, contract_id, user)
     if _locked(contract) or contract.status == "cancelled":
         raise HTTPException(status.HTTP_409_CONFLICT, "서명되었거나 해지된 계약서는 수정할 수 없습니다.")
+    if contract.parent_id is not None and body.client_id != contract.client_id:
+        raise HTTPException(422, "변경 계약서의 거래처는 원계약과 같아야 합니다.")
     _validate_refs(db, body, user, self_id=contract.id)
     for k, v in body.model_dump().items():
         setattr(contract, k, v)
@@ -70,6 +73,8 @@ def update_contract(contract_id: int, body: ContractIn, user: CurrentUser, db: D
 def set_status(contract_id: int, body: StatusIn, user: CurrentUser, db: DB):
     contract = get_owned(db, Contract, contract_id, user)
     transitions.check(transitions.CONTRACT, contract.status, body.status)
+    if body.status in ("sent", "signed"):
+        _amendment_signable(contract)
     contract.status = body.status
     if body.status == "signed" and contract.signed_at is None:
         contract.signed_at = today()  # 최초 서명일만 기록, 해지돼도 남긴다

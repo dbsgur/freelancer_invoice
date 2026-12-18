@@ -173,8 +173,7 @@ function AccountCard() {
   if (!user) return null
 
   const toggleNotify = (on: boolean) => notify.run(async () => {
-    const { name, business_name, business_number, phone, bank_account } = user  // 저장된 정보 그대로, 알림만 바꾼다
-    setUser(await put<User>('/auth/me', { name, business_name, business_number, phone, bank_account, notify_email: on }))
+    setUser(await put<User>('/auth/me', { notify_email: on }))  // 보낸 항목만 바뀐다
   })
   const changePw = (e: FormEvent) => {
     e.preventDefault()
