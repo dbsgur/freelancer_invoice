@@ -1,8 +1,8 @@
 import { useRef, useState, type FormEvent } from 'react'
-import { del, get, post, put } from '../api'
+import { del, download, get, post, put } from '../api'
 import { useAuth } from '../auth'
 import { ErrorBox, PageHead, ProLock, useBusy } from '../components/ui'
-import { won } from '../format'
+import { todayISO, won } from '../format'
 import type { ContractTemplate, Plan, User } from '../types'
 import { useLoad } from '../useLoad'
 
@@ -45,6 +45,8 @@ export default function Settings() {
         </div>
         <div className="row" style={{ marginTop: 16 }}><span className="spacer" /><button className="btn btn-primary">저장</button></div>
       </form>
+
+      <AccountCard />
 
       <TemplateEditor isPro={user?.plan === 'pro'} />
 
@@ -155,6 +157,70 @@ function TemplateEditor({ isPro }: { isPro: boolean }) {
           </button>
         </div>
       )}
+    </div>
+  )
+}
+
+/** 알림 메일 · 비밀번호 변경 · 내 데이터 내보내기 */
+function AccountCard() {
+  const { user, setUser, acceptToken } = useAuth()
+  const notify = useBusy()
+  const pw = useBusy()
+  const exp = useBusy()
+  const [current, setCurrent] = useState('')
+  const [next, setNext] = useState('')
+  const [pwDone, setPwDone] = useState(false)
+  if (!user) return null
+
+  const toggleNotify = (on: boolean) => notify.run(async () => {
+    const { name, business_name, business_number, phone, bank_account } = user  // 저장된 정보 그대로, 알림만 바꾼다
+    setUser(await put<User>('/auth/me', { name, business_name, business_number, phone, bank_account, notify_email: on }))
+  })
+  const changePw = (e: FormEvent) => {
+    e.preventDefault()
+    pw.run(async () => {
+      const { access_token } = await put<{ access_token: string }>('/auth/me/password', { current_password: current, new_password: next })
+      await acceptToken(access_token)
+      setCurrent(''); setNext(''); setPwDone(true); setTimeout(() => setPwDone(false), 4000)
+    })
+  }
+
+  return (
+    <div className="card card-pad">
+      <div className="section-title"><h2>알림 · 계정</h2></div>
+      <label className="check">
+        <input type="checkbox" checked={user.notify_email} disabled={notify.busy} onChange={(e) => toggleNotify(e.target.checked)} />
+        <span><strong>고객 응답을 메일로 받기</strong> <span className="muted small">— 견적 승인·수정 요청·계약 서명·"입금했어요"를 {user.email}로 알려드려요</span></span>
+      </label>
+      <ErrorBox msg={notify.err} />
+
+      <form onSubmit={changePw} style={{ marginTop: 22 }}>
+        <h3 style={{ marginBottom: 10 }}>비밀번호 변경 {pwDone && <span className="badge b-green">바꿨어요 · 다른 기기는 로그아웃됐어요</span>}</h3>
+        <div className="form-grid">
+          <div className="field"><label htmlFor="pw-cur">현재 비밀번호</label>
+            <input id="pw-cur" type="password" className="input" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} required /></div>
+          <div className="field"><label htmlFor="pw-new">새 비밀번호 (8자 이상)</label>
+            <input id="pw-new" type="password" className="input" autoComplete="new-password" minLength={8} value={next} onChange={(e) => setNext(e.target.value)} required /></div>
+        </div>
+        <ErrorBox msg={pw.err} />
+        <div className="row" style={{ marginTop: 12 }}>
+          <span className="muted small">바꾸면 이 기기를 뺀 다른 기기의 로그인은 끊겨요.</span><span className="spacer" />
+          <button className="btn btn-ghost" disabled={pw.busy || !current || next.length < 8}>비밀번호 변경</button>
+        </div>
+      </form>
+
+      <div className="row" style={{ marginTop: 22 }}>
+        <div>
+          <h3 style={{ margin: 0 }}>내 데이터 내보내기</h3>
+          <span className="muted small">거래처·견적·계약·청구·입금 기록 전부를 JSON 파일 하나로 받아요. 요금제와 상관없이 언제든 받을 수 있어요.</span>
+        </div>
+        <span className="spacer" />
+        <button className="btn btn-ghost" disabled={exp.busy}
+          onClick={() => exp.run(() => download('/auth/me/export', `랜서노트_내보내기_${todayISO().replaceAll('-', '')}.json`))}>
+          {exp.busy ? '만드는 중…' : '내려받기'}
+        </button>
+      </div>
+      <ErrorBox msg={exp.err} />
     </div>
   )
 }

@@ -9,6 +9,8 @@ type AuthCtx = {
   signup: (email: string, password: string, name: string) => Promise<void>
   logout: () => void
   setUser: (u: User) => void
+  /** 비밀번호 변경·재설정으로 받은 새 토큰으로 로그인 상태를 바꾼다 */
+  acceptToken: (token: string) => Promise<void>
 }
 
 const Ctx = createContext<AuthCtx | null>(null)
@@ -43,7 +45,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await loadMe()
   }
 
-  return <Ctx.Provider value={{ user, loading, login, signup, logout, setUser }}>{children}</Ctx.Provider>
+  const acceptToken = async (token: string) => {
+    tokenStore.set(token)
+    await loadMe()
+  }
+
+  return <Ctx.Provider value={{ user, loading, login, signup, logout, setUser, acceptToken }}>{children}</Ctx.Provider>
 }
 
 export function useAuth() {

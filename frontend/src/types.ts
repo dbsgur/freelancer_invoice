@@ -7,6 +7,15 @@ export type User = {
   phone: string
   bank_account: string
   plan: 'free' | 'pro'
+  notify_email: boolean
+}
+
+/** 공유 링크 보안 설정 (소유자 화면) */
+export type ShareFields = {
+  share_token: string | null
+  share_expires_on: string | null
+  share_has_pin: boolean
+  share_locked_until: string | null
 }
 
 export type ClientBrief = { id: number; name: string; company: string; business_number?: string | null }
@@ -14,7 +23,19 @@ export type Client = ClientBrief & { email: string; phone: string; memo: string 
 
 export type QuoteItem = { id?: number; description: string; quantity: number; unit_price: number }
 export type QuoteStatus = 'draft' | 'sent' | 'accepted' | 'rejected'
-export type Quote = {
+
+/** 고객이 수정을 요청할 때 본 내용 → 지금 내용 */
+export type QuoteChanges = {
+  requested_at: string | null
+  requested_by: string | null
+  message: string | null
+  items: { change: 'added' | 'removed' | 'changed' | 'same'; description: string; before: QuoteItem | null; after: QuoteItem | null }[]
+  fields: { label: string; before: string; after: string }[]
+  total_before: number
+  total_after: number
+}
+
+export type Quote = ShareFields & {
   id: number
   number: string
   client: ClientBrief
@@ -42,12 +63,14 @@ export type Quote = {
   sent_at: string | null
   followed_up_at: string | null
   version: string
+  changes: QuoteChanges | null
 }
 
 export type TaxMode = 'vat' | 'withholding' | 'none'
 
 export type ContractStatus = 'draft' | 'sent' | 'signed' | 'cancelled'
-export type Contract = {
+export type ContractBrief = { id: number; title: string; status: ContractStatus; amount: number; signed_at: string | null }
+export type Contract = ShareFields & {
   id: number
   client: ClientBrief
   quote_id: number | null
@@ -65,11 +88,15 @@ export type Contract = {
   signed_version: string | null
   shared_at: string | null
   version: string
+  parent_id: number | null
+  parent: ContractBrief | null
+  amendments: ContractBrief[]
 }
 
-export type Payment = { id: number; amount: number; paid_at: string; method: string; memo: string }
-export type InvoiceStatus = 'unpaid' | 'partial' | 'paid' | 'overdue'
-export type Invoice = {
+/** 환불(refund · void_refund)은 음수 금액 */
+export type Payment = { id: number; amount: number; paid_at: string; method: string; memo: string; kind: 'payment' | 'refund' | 'void_refund' }
+export type InvoiceStatus = 'unpaid' | 'partial' | 'paid' | 'overdue' | 'cancelled'
+export type Invoice = ShareFields & {
   id: number
   number: string
   client: ClientBrief
@@ -93,6 +120,12 @@ export type Invoice = {
   tax_invoice_issued_on: string | null
   pending_claim: PaymentClaim | null
   is_installment: boolean
+  cancelled_at: string | null
+  cancel_reason: string | null
+  refunded_amount: number
+  tax_invoice_amount: number | null
+  tax_invoice_amended_on: string | null
+  needs_tax_amend: boolean
 }
 
 export type PaymentClaim = { id: number; payer_name: string; amount: number; paid_on: string; status: string; note: string | null; created_at: string; resolved_at: string | null }
@@ -148,6 +181,7 @@ export type PublicInvoice = {
   provider: Provider
   pending_claim: PaymentClaim | null
   last_dismissed: PaymentClaim | null
+  cancel_reason: string | null
 }
 
 export type Dashboard = {
@@ -210,9 +244,13 @@ export type Activity = {
   claim_status: string | null
 }
 
-export type PublicQuote = Omit<Quote, 'id' | 'items' | 'invoiced_amount' | 'invoice_count' | 'share_token' | 'change_request' | 'change_requested_by'> & {
+export type PublicQuote = Omit<Quote, 'id' | 'items' | 'invoiced_amount' | 'invoice_count' | 'change_request' | 'change_requested_by' | keyof ShareFields> & {
   items: QuoteItem[]
   provider: Provider
 }
 
-export type PublicContract = Omit<Contract, 'id' | 'quote_id' | 'share_token'> & { provider: Provider }
+export type PublicContract = Omit<Contract, 'id' | 'quote_id' | 'parent_id' | 'parent' | 'amendments' | keyof ShareFields> & {
+  provider: Provider
+  parent_title: string | null
+  parent_signed_at: string | null
+}

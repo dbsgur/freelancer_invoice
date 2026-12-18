@@ -38,7 +38,8 @@ export default function Contracts() {
               <tbody>
                 {rows.map((c) => (
                   <tr key={c.id} className="clickable" onClick={() => nav(`/contracts/${c.id}`)}>
-                    <td><strong>{c.title}</strong></td>
+                    <td><strong>{c.title}</strong>{c.parent && <div className="muted small">변경 계약 · 원계약 「{c.parent.title}」</div>}
+                      {c.amendments.length > 0 && <div className="muted small">변경 계약 {c.amendments.length}건</div>}</td>
                     <td>{clientLabel(c.client)}</td>
                     <td className="small">{c.start_date || c.end_date ? `${fmtDate(c.start_date)} ~ ${fmtDate(c.end_date)}` : <span className="muted">—</span>}</td>
                     <td><ContractBadge s={c.status} />{c.signed_by && <div className="consent-mark">✓ 고객 서명</div>}</td>

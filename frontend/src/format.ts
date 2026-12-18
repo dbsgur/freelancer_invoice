@@ -1,4 +1,4 @@
-export const won = (n: number) => `${n.toLocaleString('ko-KR')}원`
+export const won = (n: number) => `${n < 0 ? '−' : ''}${Math.abs(n).toLocaleString('ko-KR')}원`
 
 export const fmtDate = (s: string | null | undefined) => {
   if (!s) return '—'

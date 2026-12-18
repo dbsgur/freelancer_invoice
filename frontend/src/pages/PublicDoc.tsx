@@ -1,11 +1,59 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { useParams } from 'react-router-dom'
-import { ApiError, get, post } from '../api'
+import { ApiError, api } from '../api'
+import QuoteChanges from '../components/QuoteChanges'
 import { ConsentRecord, ErrorBox, Loading, fmtDateTime, useBusy } from '../components/ui'
 import { fmtDate, todayISO, won } from '../format'
 import { taxNote } from '../tax'
 import type { Provider, PublicContract, PublicInvoice, PublicQuote } from '../types'
 import { useLoad } from '../useLoad'
+
+/* 비밀번호가 걸린 링크: 입력한 비밀번호는 이 탭에서만 기억한다 (sessionStorage) */
+const pinKey = (token: string) => `share_pin:${token}`
+const pinHeaders = (token: string): Record<string, string> => {
+  const pin = sessionStorage.getItem(pinKey(token))
+  return pin ? { 'X-Share-Pin': pin } : {}
+}
+const pubPost = <T,>(path: string, token: string, json: unknown) => api<T>(path, { method: 'POST', json, headers: pinHeaders(token) })
+
+/** 공개 문서 불러오기. 403이면 비밀번호 입력 화면으로. */
+function usePublic<T>(path: string, token: string) {
+  const [needPin, setNeedPin] = useState(false)
+  const load = useLoad(async () => {
+    const tried = !!sessionStorage.getItem(pinKey(token))
+    try {
+      const data = await api<T>(path, { headers: pinHeaders(token) })
+      setNeedPin(false)
+      return data
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 403) {
+        if (tried) sessionStorage.removeItem(pinKey(token))  // 틀린 비밀번호로 새로고침마다 실패가 쌓이지 않게
+        setNeedPin(true)
+      }
+      throw e
+    }
+  }, [path, token])
+  return { ...load, needPin }
+}
+
+function PinForm({ token, message, onSubmit }: { token: string; message: string | null; onSubmit: () => void }) {
+  const [pin, setPin] = useState('')
+  return (
+    <form className="card card-pad sign-form" style={{ maxWidth: 420, margin: '40px auto' }}
+      onSubmit={(e) => { e.preventDefault(); sessionStorage.setItem(pinKey(token), pin.trim()); onSubmit() }}>
+      <h2>🔒 비밀번호 확인</h2>
+      <p className={message?.includes('맞지') ? 'error' : 'muted small'}>{message ?? '받으신 비밀번호를 입력해 주세요.'}</p>
+      <div className="row" style={{ alignItems: 'flex-end' }}>
+        <div className="field" style={{ flex: 1 }}>
+          <label htmlFor="share-pin">비밀번호</label>
+          <input id="share-pin" className="input" value={pin} onChange={(e) => setPin(e.target.value)} autoFocus autoComplete="off" maxLength={12} required />
+        </div>
+        <button className="btn btn-primary" disabled={pin.trim().length < 4}>열기</button>
+      </div>
+      <p className="muted small" style={{ marginBottom: 0 }}>비밀번호를 모르면 문서를 보내신 분께 문의해 주세요.</p>
+    </form>
+  )
+}
 
 /** 고객용 공개 페이지 — 로그인 없이 공유 링크로 연다. */
 function Shell({ provider, children }: { provider?: Provider; children: ReactNode }) {
@@ -95,7 +143,7 @@ function ChangeRequest({ token, requestedAt, onSent }: { token: string; requeste
   }
   return (
     <form className="card card-pad no-print" style={{ marginTop: 12 }}
-      onSubmit={(e) => { e.preventDefault(); run(async () => { onSent(await post<PublicQuote>(`/public/quotes/${token}/request-change`, { name, message })); setOpen(false); setMessage('') }) }}>
+      onSubmit={(e) => { e.preventDefault(); run(async () => { onSent(await pubPost<PublicQuote>(`/public/quotes/${token}/request-change`, token, { name, message })); setOpen(false); setMessage('') }) }}>
       <h2>수정 요청</h2>
       <div className="field"><label htmlFor="rq-name">이름</label><input id="rq-name" className="input" value={name} onChange={(e) => setName(e.target.value)} required maxLength={100} /></div>
       <div className="field"><label htmlFor="rq-msg">요청 내용</label><textarea id="rq-msg" className="input" rows={4} value={message} onChange={(e) => setMessage(e.target.value)} required maxLength={2000} placeholder="예) 2차 수정은 빼고 다시 견적 부탁드립니다." /></div>
@@ -107,8 +155,9 @@ function ChangeRequest({ token, requestedAt, onSent }: { token: string; requeste
 }
 
 export function PublicQuotePage() {
-  const { token } = useParams()
-  const { data: q, setData, error, loading, reload } = useLoad(() => get<PublicQuote>(`/public/quotes/${token}`), [token])
+  const token = useParams().token!
+  const { data: q, setData, error, loading, reload, needPin } = usePublic<PublicQuote>(`/public/quotes/${token}`, token)
+  if (needPin) return <Shell><PinForm token={token} message={error} onSubmit={reload} /></Shell>
   if (loading && !q) return <Shell><Loading /></Shell>
   if (!q) return <Shell><ErrorBox msg={error} /></Shell>
   const expired = !!q.valid_until && q.valid_until < todayISO()
@@ -119,6 +168,7 @@ export function PublicQuotePage() {
           ✓ {q.accepted_by ? `${q.accepted_by}님이 ${fmtDateTime(q.accepted_at)}에 승인했습니다.` : '승인된 견적서입니다.'}
         </div>
       )}
+      {q.changes && <QuoteChanges changes={q.changes} viewer="client" />}
       <article className="doc">
         <div className="doc-head">
           <div><h1>견 적 서</h1><div className="doc-no">No. {q.number}</div></div>
@@ -147,8 +197,8 @@ export function PublicQuotePage() {
           ? <div className="error" style={{ marginTop: 16 }}>유효기간이 지난 견적서입니다. 공급자에게 다시 요청해 주세요.</div>
           : <>
               <SignForm action="승인" onStale={reload}
-                onSubmit={async (name) => setData(await post<PublicQuote>(`/public/quotes/${token}/accept`, { name, agree: true, version: q.version }))} />
-              <ChangeRequest token={token!} requestedAt={q.change_requested_at} onSent={setData} />
+                onSubmit={async (name) => setData(await pubPost<PublicQuote>(`/public/quotes/${token}/accept`, token, { name, agree: true, version: q.version }))} />
+              <ChangeRequest token={token} requestedAt={q.change_requested_at} onSent={setData} />
             </>
       )}
     </Shell>
@@ -156,8 +206,9 @@ export function PublicQuotePage() {
 }
 
 export function PublicContractPage() {
-  const { token } = useParams()
-  const { data: c, setData, error, loading, reload } = useLoad(() => get<PublicContract>(`/public/contracts/${token}`), [token])
+  const token = useParams().token!
+  const { data: c, setData, error, loading, reload, needPin } = usePublic<PublicContract>(`/public/contracts/${token}`, token)
+  if (needPin) return <Shell><PinForm token={token} message={error} onSubmit={reload} /></Shell>
   if (loading && !c) return <Shell><Loading /></Shell>
   if (!c) return <Shell><ErrorBox msg={error} /></Shell>
   return (
@@ -167,9 +218,14 @@ export function PublicContractPage() {
           ✓ {c.signed_by ? `${c.signed_by}님이 ${fmtDateTime(c.signed_at_time)}에 서명했습니다.` : '서명이 완료된 계약서입니다.'}
         </div>
       )}
+      {c.parent_title && (
+        <div className="notice no-print" style={{ marginBottom: 16 }}>
+          {c.parent_signed_at ? `${fmtDate(c.parent_signed_at)}에 서명한 ` : ''}「{c.parent_title}」 계약의 <strong>변경 계약서</strong>입니다. 여기 적힌 부분만 바뀌고, 나머지는 원계약을 따릅니다.
+        </div>
+      )}
       <article className="doc">
         <div className="doc-head">
-          <div><h1>용 역 계 약 서</h1><div className="doc-no">{c.title}</div></div>
+          <div><h1>{c.parent_title ? '변 경 계 약 서' : '용 역 계 약 서'}</h1><div className="doc-no">{c.title}</div></div>
           <div className="right small">
             {(c.start_date || c.end_date) && <div>계약 기간 {fmtDate(c.start_date)} ~ {fmtDate(c.end_date)}</div>}
             {c.signed_at && <div className="muted">서명일 {fmtDate(c.signed_at)}</div>}
@@ -204,7 +260,7 @@ export function PublicContractPage() {
       </article>
       {(c.status === 'draft' || c.status === 'sent') && (
         <SignForm action="서명" onStale={reload}
-          onSubmit={async (name) => setData(await post<PublicContract>(`/public/contracts/${token}/sign`, { name, agree: true, version: c.version }))} />
+          onSubmit={async (name) => setData(await pubPost<PublicContract>(`/public/contracts/${token}/sign`, token, { name, agree: true, version: c.version }))} />
       )}
       {c.status === 'cancelled' && <div className="error" style={{ marginTop: 16 }}>해지된 계약서입니다.</div>}
     </Shell>
@@ -212,17 +268,24 @@ export function PublicContractPage() {
 }
 
 export function PublicInvoicePage() {
-  const { token } = useParams()
-  const { data: inv, setData, error, loading } = useLoad(() => get<PublicInvoice>(`/public/invoices/${token}`), [token])
+  const token = useParams().token!
+  const { data: inv, setData, error, loading, reload, needPin } = usePublic<PublicInvoice>(`/public/invoices/${token}`, token)
   const [copied, setCopied] = useState(false)
+  if (needPin) return <Shell><PinForm token={token} message={error} onSubmit={reload} /></Shell>
   if (loading && !inv) return <Shell><Loading /></Shell>
   if (!inv) return <Shell><ErrorBox msg={error} /></Shell>
   const account = inv.provider.bank_account
   const copy = async () => { await navigator.clipboard.writeText(account); setCopied(true); setTimeout(() => setCopied(false), 1500) }
   const overdue = inv.status === 'overdue'
+  const cancelled = inv.status === 'cancelled'
   return (
     <Shell provider={inv.provider}>
-      {inv.balance <= 0 && <div className="notice-ok no-print" style={{ marginBottom: 16 }}>✓ 입금이 모두 확인된 청구서입니다. 감사합니다.</div>}
+      {cancelled && (
+        <div className="error no-print" style={{ marginBottom: 16 }}>
+          취소된 청구서입니다{inv.cancel_reason ? ` — “${inv.cancel_reason}”` : ''}. 입금하지 않으셔도 됩니다. 궁금한 점은 보내신 분께 문의해 주세요.
+        </div>
+      )}
+      {inv.balance <= 0 && !cancelled && <div className="notice-ok no-print" style={{ marginBottom: 16 }}>✓ 입금이 모두 확인된 청구서입니다. 감사합니다.</div>}
       {inv.pending_claim && inv.balance > 0 && (
         <div className="notice-ok no-print" style={{ marginBottom: 16 }}>
           ✓ {fmtDateTime(inv.pending_claim.created_at)}에 입금 알림({won(inv.pending_claim.amount)}, 입금자 {inv.pending_claim.payer_name})을 보냈어요. 공급자가 통장에서 확인하면 반영됩니다.
@@ -261,7 +324,7 @@ export function PublicInvoicePage() {
           공급자가 통장에서 찾지 못했어요{inv.last_dismissed.note ? ` — “${inv.last_dismissed.note}”` : ''}. 입금자명과 날짜를 확인해 다시 알려주세요.
         </div>
       )}
-      {inv.balance > 0 && !inv.pending_claim && <ClaimForm token={token!} inv={inv} onSent={setData} />}
+      {inv.balance > 0 && !inv.pending_claim && <ClaimForm token={token} inv={inv} onSent={setData} />}
     </Shell>
   )
 }
@@ -283,7 +346,7 @@ function ClaimForm({ token, inv, onSent }: { token: string; inv: PublicInvoice; 
   }
   return (
     <form className="card card-pad no-print sign-form" style={{ marginTop: 16 }}
-      onSubmit={(e) => { e.preventDefault(); run(async () => onSent(await post<PublicInvoice>(`/public/invoices/${token}/claim`, { payer_name: payer, amount, paid_on: paidOn }))) }}>
+      onSubmit={(e) => { e.preventDefault(); run(async () => onSent(await pubPost<PublicInvoice>(`/public/invoices/${token}/claim`, token, { payer_name: payer, amount, paid_on: paidOn }))) }}>
       <h2>입금 알리기</h2>
       <div className="form-grid">
         <div className="field"><label htmlFor="payer">입금자명 (통장에 찍힌 이름)</label><input id="payer" className="input" value={payer} onChange={(e) => setPayer(e.target.value)} required maxLength={100} /></div>

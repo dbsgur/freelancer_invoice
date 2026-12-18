@@ -2,7 +2,7 @@ import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { useAuth } from './auth'
 import Layout from './components/Layout'
 import { Loading } from './components/ui'
-import AuthPage from './pages/AuthPage'
+import AuthPage, { ForgotPasswordPage, ResetPasswordPage } from './pages/AuthPage'
 import ClientDetail from './pages/ClientDetail'
 import { PublicContractPage, PublicInvoicePage, PublicQuotePage } from './pages/PublicDoc'
 import Clients from './pages/Clients'
@@ -30,12 +30,15 @@ export default function App() {
       </Routes>
     )
   }
+  // 비밀번호 재설정 링크도 로그인 상태와 상관없이 연다
+  if (pathname === '/reset-password') return <ResetPasswordPage />
   if (loading) return <Loading />
 
   if (!user) {
     return (
       <Routes>
         <Route path="/signup" element={<AuthPage mode="signup" />} />
+        <Route path="/forgot" element={<ForgotPasswordPage />} />
         <Route path="*" element={<AuthPage mode="login" />} />
       </Routes>
     )
