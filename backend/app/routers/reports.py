@@ -19,6 +19,8 @@ TAX_LABEL = {"vat": "부가세 포함", "withholding": "원천징수 3.3%", "non
 
 def _cell(value) -> str:
     """CSV 수식 주입 방지: =,+,-,@ 로 시작하는 텍스트는 엑셀이 수식으로 실행하므로 앞에 ' 를 붙인다."""
+    if isinstance(value, int):  # 숫자(환불 음수 포함)는 숫자로 남겨야 엑셀에서 합계가 된다
+        return str(value)
     s = "" if value is None else str(value)
     return "'" + s if s[:1] in ("=", "+", "-", "@", "\t", "\r") else s
 
@@ -126,22 +128,33 @@ def vat_csv(user: ProUser, db: DB, year: int = Query(ge=2000, le=2100), half: in
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow(["청구서 발행일", "세금계산서 발행일", "거래처(상호)", "거래처 사업자번호", "청구서 번호", "청구 제목",
-                "공급가액", "세액", "합계"])
+                "공급가액", "세액", "합계", "비고"])
     tot = [0, 0, 0]
     for inv in invoices:
-        supply, vat = vat_split(inv.amount)
-        for k, v in enumerate((supply, vat, inv.amount)):
+        # 세금계산서 없이 취소한 청구서는 신고 대상이 아니다
+        if inv.is_cancelled and inv.tax_invoice_issued_on is None:
+            continue
+        amount = 0 if inv.is_cancelled else inv.amount
+        supply, vat = vat_split(amount)
+        for k, v in enumerate((supply, vat, amount)):
             tot[k] += v
+        note = []
+        if inv.is_cancelled:
+            note.append("청구 취소")
+        if inv.tax_invoice_amended_on:
+            note.append(f"수정세금계산서 {inv.tax_invoice_amended_on.isoformat()}")
+        if inv.needs_tax_amend:
+            note.append(f"수정세금계산서 필요 (발행 금액 {inv.tax_invoice_amount:,}원)")
         w.writerow([_cell(x) for x in (
             inv.issue_date.isoformat(),
             inv.tax_invoice_issued_on.isoformat() if inv.tax_invoice_issued_on else "미발행",
             inv.client.company or inv.client.name, inv.client.business_number or "사업자번호 없음",
-            inv.number, inv.title, supply, vat, inv.amount,
+            inv.number, inv.title, supply, vat, amount, " · ".join(note),
         )])
     w.writerow([])
-    w.writerow(["합계", "", "", "", "", "", *tot])
+    w.writerow(["합계", "", "", "", "", "", *tot, ""])
     w.writerow([f"※ {year}년 {'1기(1~6월)' if half == 1 else '2기(7~12월)'} · 부가세 포함 청구서만 · 발행일 기준. "
-                "세금계산서 '미발행' 건은 홈택스에서 발행 여부를 확인하세요."])
+                "세금계산서 '미발행' 건은 홈택스에서 발행 여부를 확인하세요. 금액은 감액·취소를 반영한 현재 청구 금액입니다."])
     filename = f"랜서노트_{year}_{half}기_부가세.csv"
     return Response(
         content="\ufeff" + buf.getvalue(),

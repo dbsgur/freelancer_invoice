@@ -43,7 +43,7 @@ def dashboard(user: CurrentUser, db: DB):
             if key in received:
                 received[key] += p.amount
 
-    unpaid = [i for i in invoices if i.status != "paid"]
+    unpaid = [i for i in invoices if i.status not in ("paid", "cancelled")]
     overdue = [i for i in unpaid if i.status == "overdue"]
     upcoming = sorted(unpaid, key=lambda i: i.due_date)[:5]
 
@@ -78,7 +78,7 @@ def reminders(user: CurrentUser, db: DB):
     sender = user.business_name or user.name
     out = []
     for inv in invoices:
-        if inv.status == "paid" or inv.pending_claim is not None:  # 고객이 "입금했어요"를 누른 건 확인이 먼저
+        if inv.status in ("paid", "cancelled") or inv.pending_claim is not None:  # 고객이 "입금했어요"를 누른 건 확인이 먼저
             continue
         diff = (inv.due_date - d).days
         if diff > REMIND_WITHIN_DAYS:

@@ -100,6 +100,15 @@ def run(engine: Engine, metadata: MetaData | None = None) -> list[str]:
             if n:
                 applied.append(f"backfill quotes.sent_at x{n}")
 
+        # 세금계산서 금액이 생기기 전 발행 기록: 그때의 청구 금액으로 발행했다고 본다 (수정세금계산서 판단 기준)
+        if "tax_invoice_amount" in _columns(inspect(conn), "invoices"):
+            n = conn.execute(text(
+                "UPDATE invoices SET tax_invoice_amount = amount "
+                "WHERE tax_invoice_issued_on IS NOT NULL AND tax_invoice_amount IS NULL"
+            )).rowcount
+            if n:
+                applied.append(f"backfill invoices.tax_invoice_amount x{n}")
+
         # 4) 금액 컬럼 BIGINT — SQLite INTEGER는 이미 64비트라 PostgreSQL에서만 필요
         if dialect == "postgresql":
             for table, col in (("quote_items", "unit_price"), ("contracts", "amount"),

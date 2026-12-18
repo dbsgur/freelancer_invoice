@@ -73,7 +73,7 @@ def client_summary(client_id: int, user: CurrentUser, db: DB):
     late = [(done - i.due_date).days for i, done in paid]
     return ClientSummaryOut(
         client=client, quotes=quotes, contracts=contracts, invoices=invoices,
-        invoiced=sum(i.amount for i in invoices),
+        invoiced=sum(i.amount for i in invoices if not i.is_cancelled),
         received=sum(i.paid_amount for i in invoices),
         outstanding=sum(i.balance for i in invoices),
         avg_days_to_pay=round(sum(days) / len(days), 1) if days else None,
