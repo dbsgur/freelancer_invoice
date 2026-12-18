@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
@@ -44,14 +44,39 @@ class UserOut(ORM):
     phone: str
     bank_account: str
     plan: str
+    notify_email: bool = True
+
+    @field_validator("notify_email", mode="before")
+    @classmethod
+    def _default_on(cls, v):
+        return v is not False  # NULL(예전 계정) = 켜짐
 
 
 class ProfileIn(BaseModel):
-    name: str = Field(min_length=1, max_length=100)
-    business_name: str = ""
-    business_number: str = ""
-    phone: str = ""
-    bank_account: str = ""
+    """보낸 항목만 바꾼다 (알림 켜기/끄기처럼 한 항목만 보내도 나머지는 그대로)."""
+    name: str | None = Field(None, min_length=1, max_length=100)
+    business_name: str | None = None
+    business_number: str | None = None
+    phone: str | None = None
+    bank_account: str | None = None
+    notify_email: bool | None = None
+
+
+Password = Annotated[str, Field(min_length=8, max_length=128)]
+
+
+class PasswordChangeIn(BaseModel):
+    current_password: str = Field(max_length=128)
+    new_password: Password
+
+
+class ForgotIn(BaseModel):
+    email: EmailStr
+
+
+class ResetIn(BaseModel):
+    token: str = Field(min_length=16, max_length=200)
+    password: Password
 
 
 # --- clients ---
@@ -66,6 +91,27 @@ class ClientIn(BaseModel):
 
 class ClientOut(ORM, ClientIn):
     id: int
+
+
+class ShareOut(BaseModel):
+    """공유 링크 보안 설정 (소유자에게만)."""
+    share_expires_on: date | None = None
+    share_has_pin: bool = False
+    share_locked_until: datetime | None = None  # 지금 잠겨 있을 때만
+
+    @field_validator("share_locked_until", mode="before")
+    @classmethod
+    def _active_only(cls, v):
+        if v is None:
+            return None
+        aware = v if v.tzinfo else v.replace(tzinfo=timezone.utc)  # SQLite는 시간대를 저장하지 않음
+        return v if aware > datetime.now(timezone.utc) else None
+
+
+class ShareSettingsIn(BaseModel):
+    expires_on: date | None = None  # 이 날까지 열림 (없으면 무기한)
+    pin: str | None = Field(default=None, pattern=r"^[0-9A-Za-z]{4,12}$")  # 새 비밀번호
+    clear_pin: bool = False
 
 
 class ClientBrief(ORM):
@@ -109,7 +155,31 @@ class QuoteIn(BaseModel):
         return self
 
 
-class QuoteOut(ORM):
+class ItemChange(BaseModel):
+    change: Literal["added", "removed", "changed", "same"]
+    description: str
+    before: QuoteItemIn | None = None
+    after: QuoteItemIn | None = None
+
+
+class FieldChange(BaseModel):
+    label: str
+    before: str
+    after: str
+
+
+class QuoteChanges(BaseModel):
+    """고객이 수정을 요청할 때 본 내용 → 지금 내용."""
+    requested_at: datetime | None = None
+    requested_by: str | None = None
+    message: str | None = None
+    items: list[ItemChange]
+    fields: list[FieldChange]
+    total_before: int
+    total_after: int
+
+
+class QuoteOut(ShareOut, ORM):
     id: int
     number: str
     client: ClientBrief
@@ -137,6 +207,7 @@ class QuoteOut(ORM):
     sent_at: datetime | None = None
     followed_up_at: datetime | None = None
     version: str = ""
+    changes: QuoteChanges | None = None
 
 
 class StatusIn(BaseModel):
@@ -162,7 +233,15 @@ class ContractIn(BaseModel):
         return self
 
 
-class ContractOut(ORM):
+class ContractBrief(ORM):
+    id: int
+    title: str
+    status: str
+    amount: int
+    signed_at: date | None
+
+
+class ContractOut(ShareOut, ORM):
     id: int
     client: ClientBrief
     quote_id: int | None
@@ -180,6 +259,9 @@ class ContractOut(ORM):
     signed_version: str | None = None
     shared_at: datetime | None = None
     version: str = ""
+    parent_id: int | None = None
+    parent: ContractBrief | None = None
+    amendments: list[ContractBrief] = []
 
 
 # --- invoices / payments ---
@@ -207,8 +289,31 @@ class PaymentIn(BaseModel):
     memo: str = ""
 
 
-class PaymentOut(ORM, PaymentIn):
+class PaymentOut(ORM):
     id: int
+    amount: int  # 환불은 음수
+    paid_at: date
+    method: str
+    memo: str
+    kind: str = "payment"
+
+    @field_validator("kind", mode="before")
+    @classmethod
+    def _kind(cls, v):
+        return v or "payment"
+
+
+class RefundIn(BaseModel):
+    """부분 환불: 돌려준 만큼 청구 금액도 줄인다 (감액). 전액은 '청구 취소'로."""
+    amount: PositiveAmount
+    refunded_on: date
+    memo: str = Field(default="", max_length=300)
+
+
+class CancelIn(BaseModel):
+    reason: str = Field(default="", max_length=200)
+    # 이미 받은 돈이 있으면 돌려준 날짜 — 받은 금액 전부를 환불로 기록하고 취소한다
+    refunded_on: date | None = None
 
 
 class PaymentClaimOut(ORM):
@@ -222,7 +327,7 @@ class PaymentClaimOut(ORM):
     resolved_at: datetime | None = None
 
 
-class InvoiceOut(ORM):
+class InvoiceOut(ShareOut, ORM):
     id: int
     number: str
     client: ClientBrief
@@ -246,6 +351,13 @@ class InvoiceOut(ORM):
     tax_invoice_issued_on: date | None = None
     pending_claim: PaymentClaimOut | None = None
     is_installment: bool = False
+    cancelled_at: datetime | None = None
+    cancel_reason: str | None = None
+    refunded_amount: int = 0
+    tax_invoice_amount: int | None = None
+    tax_invoice_issued_amount: int | None = None
+    tax_invoice_amended_on: date | None = None
+    needs_tax_amend: bool = False
 
 
 class InvoiceSplit(BaseModel):
@@ -358,6 +470,7 @@ class PublicQuoteOut(BaseModel):
     change_requested_at: datetime | None
     version: str
     provider: Provider
+    changes: QuoteChanges | None = None
 
 
 class PublicContractOut(BaseModel):
@@ -376,6 +489,8 @@ class PublicContractOut(BaseModel):
     shared_at: datetime | None
     version: str
     provider: Provider
+    parent_title: str | None = None  # 변경 계약서면 원계약
+    parent_signed_at: date | None = None
 
 
 class SignIn(BaseModel):
@@ -513,6 +628,7 @@ class PublicInvoiceOut(BaseModel):
     provider: Provider
     pending_claim: PaymentClaimOut | None
     last_dismissed: PaymentClaimOut | None = None
+    cancel_reason: str | None = None
 
 
 class ClaimIn(BaseModel):

@@ -15,9 +15,10 @@ DB = Annotated[Session, Depends(get_db)]
 def get_current_user(
     db: DB, cred: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]
 ) -> User:
-    user_id = decode_token(cred.credentials) if cred else None
-    user = db.get(User, user_id) if user_id else None
-    if not user:
+    decoded = decode_token(cred.credentials) if cred else None
+    user = db.get(User, decoded[0]) if decoded else None
+    # 비밀번호를 바꾸기 전에 발급된 토큰은 거부 (다른 기기 로그아웃)
+    if not user or (user.token_version or 0) != decoded[1]:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "로그인이 필요합니다.")
     return user
 

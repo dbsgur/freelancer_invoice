@@ -20,6 +20,7 @@ const INVOICE: Record<InvoiceStatus, [string, string]> = {
   partial: ['부분 입금', 'b-amber'],
   paid: ['입금 완료', 'b-green'],
   overdue: ['연체', 'b-red'],
+  cancelled: ['취소', 'b-gray'],
 }
 
 export const QUOTE_STATUS = QUOTE

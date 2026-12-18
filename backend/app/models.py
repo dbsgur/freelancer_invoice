@@ -23,6 +23,15 @@ def _parties(doc) -> dict:
     }
 
 
+def shown_parties(doc) -> dict[str, str]:
+    """고객 화면에 실제로 보이는 당사자 정보 (바뀐 내용 비교용). 거래처 연락처는 공개 문서에 없으므로 뺀다."""
+    c, u = doc.client, doc.owner
+    return {
+        "client": " · ".join(x for x in (c.name, c.company, c.business_number) if x),
+        "provider": " · ".join(x for x in (u.business_name or u.name, u.business_number, u.phone, u.email, u.bank_account) if x),
+    }
+
+
 def _version(payload: dict) -> str:
     """문서 내용 해시. 고객이 본 내용과 승인·서명 시점의 내용이 같은지 확인하는 데 쓴다."""
     raw = json.dumps(payload, ensure_ascii=False, sort_keys=True, default=str)
@@ -43,7 +52,17 @@ class User(Base):
     plan: Mapped[str] = mapped_column(String(20), default="free")  # free | pro
     # 프로: 계약서 기본 조항을 직접 편집. 비어 있으면 기본 템플릿 사용
     contract_template: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # 고객이 승인·서명·수정 요청·입금 알림을 하면 메일로도 알린다 (NULL = 켜짐, 예전 계정)
+    notify_email: Mapped[bool | None] = mapped_column(nullable=True, default=True)
+    # 비밀번호를 바꾸면 올려서 이전에 발급한 로그인 토큰을 모두 무효로 만든다
+    token_version: Mapped[int | None] = mapped_column(Integer, nullable=True, default=0)
+    reset_token_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)  # 비밀번호 재설정 (sha256)
+    reset_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    @property
+    def wants_mail(self) -> bool:
+        return self.notify_email is not False and bool(self.email)
 
 
 class Client(Base):
@@ -60,7 +79,24 @@ class Client(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
-class Quote(Base):
+class ShareSettings:
+    """공유 링크 보안: 만료일 · 비밀번호(PIN). 견적서·계약서·청구서 공통."""
+
+    share_expires_on: Mapped[date | None] = mapped_column(Date, nullable=True)  # 이 날(한국 시간)까지 열림
+    share_pin_hash: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    share_pin_fails: Mapped[int | None] = mapped_column(Integer, nullable=True, default=0)
+    share_locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    @property
+    def share_has_pin(self) -> bool:
+        return bool(self.share_pin_hash)
+
+    @property
+    def share_expired(self) -> bool:
+        return self.share_expires_on is not None and self.share_expires_on < today()
+
+
+class Quote(ShareSettings, Base):
     __tablename__ = "quotes"
     __table_args__ = (UniqueConstraint("user_id", "number"),)
 
@@ -84,8 +120,11 @@ class Quote(Base):
     change_request: Mapped[str | None] = mapped_column(Text, nullable=True)
     change_requested_by: Mapped[str | None] = mapped_column(String(100), nullable=True)
     change_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    change_mailed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # 수정 요청 알림을 마지막으로 보낸 때
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # 발송(공유) 시각
     followed_up_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # 후속 연락
+    # 고객이 수정을 요청할 때 보고 있던 내용 (JSON) — 고친 뒤 "무엇이 바뀌었는지" 보여주는 기준
+    change_snapshot: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     client: Mapped[Client] = relationship()
@@ -104,13 +143,35 @@ class Quote(Base):
         })
 
     @property
+    def live_invoices(self) -> list["Invoice"]:
+        """취소하지 않은 청구서."""
+        return [i for i in self.invoices if i.cancelled_at is None]
+
+    @property
     def invoice_count(self) -> int:
-        return len(self.invoices)
+        return len(self.live_invoices)
 
     @property
     def invoiced_amount(self) -> int:
-        """이 견적서로 이미 발행한 청구서 금액 합계."""
-        return sum(i.amount for i in self.invoices)
+        """이 견적서로 이미 발행한 청구서 금액 합계 (취소한 청구서 제외)."""
+        return sum(i.amount for i in self.live_invoices)
+
+    @property
+    def changes(self) -> dict | None:
+        from .diff import quote_changes
+        return quote_changes(self)
+
+    def snapshot(self) -> dict:
+        """고객이 본 내용 그대로 (수정 요청 시점 저장 → 바뀐 내용 비교)."""
+        return {
+            "version": self.version, "title": self.title,
+            "issue_date": self.issue_date.isoformat(),
+            "valid_until": self.valid_until.isoformat() if self.valid_until else None,
+            "shown_parties": shown_parties(self),  # 키 이름이 다르면(예전 형식) 비교하지 않는다
+            "tax_mode": self.tax_mode, "notes": self.notes,
+            "items": [[i.description, i.quantity, i.unit_price] for i in self.items],
+            "total": self.total,
+        }
 
     @property
     def subtotal(self) -> int:
@@ -147,7 +208,7 @@ class QuoteItem(Base):
     quote: Mapped[Quote] = relationship(back_populates="items")
 
 
-class Contract(Base):
+class Contract(ShareSettings, Base):
     __tablename__ = "contracts"
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -168,10 +229,16 @@ class Contract(Base):
     signed_version: Mapped[str | None] = mapped_column(String(64), nullable=True)  # 고객이 서명한 문서 버전
     # 을(공급자)의 동의 시각: 처음 공유 링크를 만든 때
     shared_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # 변경 계약서면 원계약 (서명 뒤 금액·범위가 바뀔 때 원계약은 그대로 두고 따로 남긴다)
+    parent_id: Mapped[int | None] = mapped_column(
+        ForeignKey("contracts.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     client: Mapped[Client] = relationship()
     owner: Mapped["User"] = relationship(viewonly=True)
+    parent: Mapped["Contract | None"] = relationship(remote_side=[id], viewonly=True)
+    amendments: Mapped[list["Contract"]] = relationship(viewonly=True, order_by="Contract.id")
 
     @property
     def version(self) -> str:
@@ -181,7 +248,7 @@ class Contract(Base):
         })
 
 
-class Invoice(Base):
+class Invoice(ShareSettings, Base):
     """청구서. 입금(Payment)을 여러 번 나눠 받을 수 있다."""
 
     __tablename__ = "invoices"
@@ -212,6 +279,16 @@ class Invoice(Base):
     share_token: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
     shared_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     tax_invoice_issued_on: Mapped[date | None] = mapped_column(Date, nullable=True)  # 세금계산서 발행일
+    # 세금계산서로 신고된 합계(수정 반영) — 청구 금액이 바뀌거나 취소되면 달라지므로 수정세금계산서가 필요하다
+    tax_invoice_amount: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    # 처음 발행한 세금계산서의 합계 — 부가세 자료에서 원래 기간엔 이 금액, 차액은 수정 발행일 기간에
+    tax_invoice_issued_amount: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    tax_invoice_amended_on: Mapped[date | None] = mapped_column(Date, nullable=True)  # 마지막 수정세금계산서
+    # 수정세금계산서 이력 JSON [[발행일, 수정 후 합계], ...] — 기간마다 그때의 차액을 내기 위해
+    tax_amend_log: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # 청구 취소: 지우지 않고 남긴다 (번호·세금계산서·고객에게 보낸 링크의 기록)
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    cancel_reason: Mapped[str | None] = mapped_column(String(200), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     client: Mapped[Client] = relationship()
@@ -225,7 +302,37 @@ class Invoice(Base):
     def is_installment(self) -> bool:
         """견적서를 나눠 청구한 회차(착수금·잔금)인지 — 이런 청구서는 '매달 반복' 대상이 아니다."""
         q = self.quote_ref
-        return q is not None and (self.amount < q.total or len(q.invoices) > 1)
+        return q is not None and (self.amount < q.total or len(q.live_invoices) > 1)
+
+    @property
+    def is_cancelled(self) -> bool:
+        return self.cancelled_at is not None
+
+    @property
+    def refunded_amount(self) -> int:
+        return -sum(p.amount for p in self.payments if p.amount < 0)
+
+    @property
+    def tax_amendments(self) -> list[tuple[date, int, int]]:
+        """수정세금계산서마다 (발행일, 수정 전 합계, 수정 후 합계)."""
+        if self.tax_invoice_issued_on is None:
+            return []
+        log = json.loads(self.tax_amend_log) if self.tax_amend_log else []
+        if not log and self.tax_invoice_amended_on:  # 이력이 생기기 전 기록: 마지막 수정만 안다
+            log = [[self.tax_invoice_amended_on.isoformat(), self.tax_invoice_amount or 0]]
+        before = self.tax_invoice_issued_amount if self.tax_invoice_issued_amount is not None else (self.tax_invoice_amount or 0)
+        out = []
+        for on, after in log:
+            out.append((date.fromisoformat(on), before, after))
+            before = after
+        return out
+
+    @property
+    def needs_tax_amend(self) -> bool:
+        """세금계산서를 발행한 뒤 금액이 바뀌었거나 취소됐는데 수정세금계산서를 아직 기록하지 않음."""
+        if self.tax_invoice_issued_on is None or self.tax_invoice_amount is None:
+            return False
+        return self.tax_invoice_amount != (0 if self.is_cancelled else self.amount)
 
     @property
     def pending_claim(self) -> "PaymentClaim | None":
@@ -245,10 +352,14 @@ class Invoice(Base):
 
     @property
     def balance(self) -> int:
+        if self.is_cancelled:
+            return 0
         return max(self.amount - self.paid_amount, 0)
 
     @property
     def status(self) -> str:
+        if self.is_cancelled:
+            return "cancelled"
         if self.paid_amount >= self.amount:
             return "paid"
         if self.due_date < today():
@@ -267,6 +378,9 @@ class Payment(Base):
     paid_at: Mapped[date] = mapped_column(Date)
     method: Mapped[str] = mapped_column(String(30), default="계좌이체")
     memo: Mapped[str] = mapped_column(String(300), default="")
+    # payment(입금) | refund(부분 환불 — 청구 금액도 그만큼 줄인다) | void_refund(청구 취소에 따른 전액 환불)
+    # 환불은 음수 금액으로 저장해 입금 합계·월별 입금이 저절로 순액이 된다. NULL = 예전 입금
+    kind: Mapped[str | None] = mapped_column(String(20), nullable=True, default="payment")
 
     invoice: Mapped[Invoice] = relationship(back_populates="payments")
 

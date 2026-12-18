@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { del, get, patch, put } from '../api'
+import { del, get, patch, post, put } from '../api'
 import { useAuth } from '../auth'
 import { CONTRACT_NEXT, CONTRACT_STATUS, ConsentRecord, ContractBadge, ErrorBox, fmtDateTime, Loading, PageHead, useBusy } from '../components/ui'
 import { fmtDate, won } from '../format'
@@ -23,7 +23,10 @@ export default function ContractDetail() {
     if (!c) return
     const d = keepDraft.current
     keepDraft.current = null
-    setDraft(d ? { ...d, share_token: c.share_token, status: c.status, shared_at: c.shared_at } : c)
+    setDraft(d ? {
+      ...d, share_token: c.share_token, status: c.status, shared_at: c.shared_at,
+      share_expires_on: c.share_expires_on, share_has_pin: c.share_has_pin, share_locked_until: c.share_locked_until,
+    } : c)
   }, [c])
 
   if (loading && !c) return <Loading />
@@ -55,10 +58,13 @@ export default function ContractDetail() {
   }
 
   const upd = (patch: Partial<Contract>) => setDraft((d) => (d ? { ...d, ...patch } : d))
+  const amend = () => run(async () => { const a = await post<Contract>(`/contracts/${c.id}/amend`); nav(`/contracts/${a.id}`) })
+  const isAmendment = !!c.parent
+  const openAmendment = c.amendments.find((a) => a.status === 'draft' || a.status === 'sent')
 
   return (
     <>
-      <PageHead title={c.title} desc={c.quote_id ? `견적서 기반` : '직접 작성'}>
+      <PageHead title={c.title} desc={isAmendment ? '변경 계약서' : c.quote_id ? `견적서 기반` : '직접 작성'}>
         <ContractBadge s={c.status} />
         {CONTRACT_NEXT[c.status].length > 0 && (
           <select className="input" style={{ width: 130, height: 38 }} value="" disabled={busy}
@@ -74,7 +80,34 @@ export default function ContractDetail() {
       {msg && <div className="notice no-print" style={{ marginBottom: 12 }}>{msg}</div>}
       <ErrorBox msg={err} />
       {c.quote_id && <p className="no-print small"><Link to={`/quotes/${c.quote_id}`}>← 원본 견적서 보기</Link></p>}
-      <ShareBox kind="contract" id={c.id} title={c.title} token={c.share_token} doneBy={c.signed_by} doneAt={c.signed_at_time}
+      {c.parent && (
+        <div className="notice no-print" style={{ marginBottom: 16 }}>
+          <Link to={`/contracts/${c.parent.id}`}>「{c.parent.title}」</Link>{c.parent.signed_at && ` (${fmtDate(c.parent.signed_at)} 서명)`}의 변경 계약서예요.
+          바뀌는 부분만 적고, 고객에게 공유해 서명받으세요. 원계약은 그대로 잠겨 있어요.
+        </div>
+      )}
+      {!isAmendment && (c.status === 'signed' || c.amendments.length > 0) && (
+        <div className="card card-pad no-print">
+          <div className="section-title" style={{ marginBottom: 0 }}>
+            <h3>변경 계약 {c.amendments.length > 0 && <span className="muted small">{c.amendments.length}건</span>}</h3>
+            {c.status === 'signed' && (openAmendment
+              ? <Link to={`/contracts/${openAmendment.id}`} className="btn btn-ghost btn-sm">작성 중인 변경 계약서 열기</Link>
+              : <button className="btn btn-primary btn-sm" onClick={amend} disabled={busy}
+                  title="서명된 계약서는 고칠 수 없어요. 금액·범위·기간이 바뀌면 변경 계약서로 새로 서명받으세요">변경 계약서 만들기</button>)}
+          </div>
+          {c.amendments.length === 0
+            ? <p className="muted small" style={{ margin: '6px 0 0' }}>금액·범위·기간이 바뀌었나요? 원계약은 그대로 두고 바뀐 내용만 변경 계약서로 서명받을 수 있어요.</p>
+            : <div className="amend-list">
+                {c.amendments.map((a) => (
+                  <Link key={a.id} to={`/contracts/${a.id}`} className="row" style={{ gap: 8 }}>
+                    <ContractBadge s={a.status} /><span>{a.title}</span><span className="spacer" />
+                    <span className="muted small">{a.signed_at ? `${fmtDate(a.signed_at)} 서명 · ` : ''}{won(a.amount)}</span>
+                  </Link>
+                ))}
+              </div>}
+        </div>
+      )}
+      <ShareBox key={`contract-${c.id}`} kind="contract" id={c.id} title={c.title} token={c.share_token} share={c} doneBy={c.signed_by} doneAt={c.signed_at_time}
         disabled={c.status === 'cancelled' ? '해지된 계약서는 공유할 수 없어요.' : dirty ? '저장하지 않은 변경이 있어요. 먼저 저장한 뒤 공유하세요.' : undefined}
         onChange={(u) => { if (dirty) keepDraft.current = draft; setData(u as Contract) }} />
 
@@ -95,7 +128,7 @@ export default function ContractDetail() {
       <article className="doc" style={{ marginTop: 16 }}>
         <div className="doc-head">
           <div>
-            <h1>용 역 계 약 서</h1>
+            <h1>{isAmendment ? '변 경 계 약 서' : '용 역 계 약 서'}</h1>
             <div className="doc-no">{draft.title}</div>
           </div>
           <div className="right small">

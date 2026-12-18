@@ -8,6 +8,7 @@ import { taxNote } from '../tax'
 import type { Contract, Invoice, Quote, QuoteStatus } from '../types'
 import { useLoad } from '../useLoad'
 import ShareBox from '../components/ShareBox'
+import QuoteChanges from '../components/QuoteChanges'
 
 export default function QuoteDetail() {
   const { id } = useParams()
@@ -73,7 +74,8 @@ export default function QuoteDetail() {
           <Link to={`/quotes/${q.id}/edit`} className="btn btn-primary btn-sm">견적서 고치기</Link>
         </div>
       )}
-      <ShareBox kind="quote" id={q.id} title={q.title} token={q.share_token} doneBy={q.accepted_by} doneAt={q.accepted_at}
+      {q.changes && !q.change_request && <QuoteChanges changes={q.changes} viewer="owner" />}
+      <ShareBox key={`quote-${q.id}`} kind="quote" id={q.id} title={q.title} token={q.share_token} share={q} doneBy={q.accepted_by} doneAt={q.accepted_at}
         disabled={q.status === 'rejected' ? '거절된 견적서는 공유할 수 없어요.' : undefined}
         onChange={(u) => setData(u as Quote)} />
 

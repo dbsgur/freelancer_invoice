@@ -25,3 +25,13 @@ TZ = ZoneInfo(os.getenv("APP_TZ", "Asia/Seoul"))
 
 def today() -> date:
     return datetime.now(TZ).date()
+
+# 메일: SMTP_HOST 가 없으면 보내지 않고 서버 로그 + 메모리(OUTBOX)에만 남긴다 (개발·테스트용)
+SMTP_HOST = os.getenv("SMTP_HOST", "")
+SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
+SMTP_USER = os.getenv("SMTP_USER", "")
+SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "")
+SMTP_TLS = os.getenv("SMTP_TLS", "starttls")  # starttls | ssl | none
+MAIL_FROM = os.getenv("MAIL_FROM", "랜서노트 <no-reply@lancernote.local>")
+# 메일 안의 링크(비밀번호 재설정, 문서 바로 가기)가 가리킬 프론트엔드 주소
+APP_URL = os.getenv("APP_URL", "http://localhost:5173").rstrip("/")

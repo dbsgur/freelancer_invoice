@@ -8,12 +8,14 @@ import { addDaysISO, clientLabel, fmtDate, todayISO, won } from '../format'
 import type { Client, Invoice, InvoiceStatus, Recurring, TaxMode } from '../types'
 import { useLoad } from '../useLoad'
 
-type FilterKey = 'all' | InvoiceStatus | 'open' | 'no_tax_invoice'
-const FILTERS: { key: FilterKey; label: string; test: (i: Invoice) => boolean }[] = [
-  { key: 'open', label: '받을 돈', test: (i) => i.status !== 'paid' },
+type FilterKey = 'all' | InvoiceStatus | 'open' | 'no_tax_invoice' | 'tax_amend'
+const FILTERS: { key: FilterKey; label: string; test: (i: Invoice) => boolean; hideEmpty?: boolean }[] = [
+  { key: 'open', label: '받을 돈', test: (i) => i.status !== 'paid' && i.status !== 'cancelled' },
   { key: 'overdue', label: '연체', test: (i) => i.status === 'overdue' },
   { key: 'paid', label: '입금 완료', test: (i) => i.status === 'paid' },
-  { key: 'no_tax_invoice', label: '세금계산서 미발행', test: (i) => i.tax_mode === 'vat' && !i.tax_invoice_issued_on },
+  { key: 'no_tax_invoice', label: '세금계산서 미발행', test: (i) => i.tax_mode === 'vat' && !i.tax_invoice_issued_on && i.status !== 'cancelled', hideEmpty: true },
+  { key: 'tax_amend', label: '수정세금계산서 필요', test: (i) => i.needs_tax_amend, hideEmpty: true },
+  { key: 'cancelled', label: '취소', test: (i) => i.status === 'cancelled', hideEmpty: true },
   { key: 'all', label: '전체', test: () => true },
 ]
 
@@ -39,7 +41,7 @@ export default function Invoices() {
   const untagged = (data ?? []).filter((i) => !i.tax_mode)
   const all = data ?? []
   const rows = all.filter((i) => FILTERS.find((f) => f.key === filter)!.test(i) && matches(q, i.number, i.title, i.client.name, i.client.company))
-  const chips = FILTERS.filter((f) => f.key !== 'no_tax_invoice' || all.some((i) => i.tax_mode === 'vat'))
+  const chips = FILTERS.filter((f) => !f.hideEmpty || f.key === filter || all.some(f.test))
     .map((f) => ({ key: f.key, label: f.label, count: all.filter(f.test).length }))
 
   return (
@@ -95,8 +97,9 @@ export default function Invoices() {
                     <td className="mono">{i.number}</td>
                     <td><div><strong>{clientLabel(i.client)}</strong></div><div className="muted small">{i.title}{i.recurring_id && ` · 정기 ${i.period ?? ''}`}{i.tax_mode === 'withholding' ? ' · 원천징수' : i.tax_mode === 'none' ? ' · 세금 없음' : !i.tax_mode ? ' · 세금 방식 미지정' : ''}</div></td>
                     <td>{fmtDate(i.due_date)}</td>
-                    <td><InvoiceBadge s={i.status} />{i.pending_claim && <div className="attn-mark">입금 알림 · 확인 필요</div>}</td>
-                    <td><Progress value={i.paid_amount} max={i.amount} /></td>
+                    <td><InvoiceBadge s={i.status} />{i.pending_claim && <div className="attn-mark">입금 알림 · 확인 필요</div>}
+                      {i.needs_tax_amend && <div className="attn-mark">수정세금계산서 필요</div>}</td>
+                    <td>{i.status === 'cancelled' ? <span className="muted small">—</span> : <Progress value={i.paid_amount} max={i.amount} />}</td>
                     <td className="num">{won(i.amount)}</td>
                     <td className="num"><strong>{won(i.balance)}</strong></td>
                   </tr>
