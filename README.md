@@ -39,14 +39,17 @@
 | 📊 | **대시보드** | 미수금 · 연체 · 이번 달 입금 · 진행 중 견적, 최근 6개월 입금 그래프 |
 | 🧾 | **견적서** | 품목 × 수량 × 단가 → 합계 자동 계산. 세금은 **부가세 10% / 원천징수 3.3% / 없음** 중 선택, `Q-2026-0001` 연도별 번호, 복제, PDF 저장 |
 | ✍️ | **계약서** | 견적서에서 한 번에 생성 — 업무 범위·금액(원천징수 문구 포함)·대금 지급·검수·저작권·해지 조항 자동 작성, 서명하면 수정·삭제 잠금 |
+| 📎 | **변경 계약서** | 서명 뒤 금액·범위·기간이 바뀌면 원계약은 잠근 채로 변경 계약서를 따로 만들어 서명받음 — 직전 조건(마지막으로 서명한 변경)으로 채워지고 원계약에 이력으로 남음 |
 | ✂️ | **분할 청구** | 착수금 50 · 잔금 50 같은 프리셋, 원 단위 절사 차액은 마지막 회차로, 이미 청구한 금액은 빼고 남은 금액만 — 이중 청구 없음 |
 | 💰 | **청구·입금** | 청구서 PDF, 나눠 받은 입금 기록, 상태 자동 판정(연체 포함, 한국 시간 기준), 초과·미래 입금 방지, 입금 안내 문자 복사 |
-| 🔗 | **고객 공유 링크** <sup>PRO</sup> | 로그인 없이 견적 승인 · 계약 서명 · 수정 요청. 공유 뒤 내용이 바뀌면 다시 확인받고(문서 버전), 이름 · 한국 시간 · IP · 버전을 **전자 동의 기록**으로 남김 |
+| ↩️ | **청구 취소 · 환불 · 감액** | 지우지 않고 '취소'로 남김(받은 돈은 환불로 기록, 되돌리기 가능), 부분 환불은 청구 금액도 같이 줄임 — 환불은 그 달 입금·세금 CSV에서 음수로 빠짐. 세금계산서 발행 뒤 금액이 바뀌면 **수정세금계산서 필요** 표시 |
+| 🔗 | **고객 공유 링크** <sup>PRO</sup> | 로그인 없이 견적 승인 · 계약 서명 · 수정 요청. 공유 뒤 내용이 바뀌면 다시 확인받고(문서 버전), 이름 · 한국 시간 · IP · 버전을 **전자 동의 기록**으로 남김. 수정 요청 뒤 고친 견적은 **바뀐 품목·합계를 비교**해서 보여줌. 링크마다 **만료일 · 비밀번호**(5번 틀리면 15분 잠금) |
 | 🔁 | **정기 청구** <sup>PRO</sup> | 월 유지보수 · 리테이너 — 청구서에서 "매달 반복", 발행일이 지나면 대시보드에서 한 번에 만들기(중복 없음, 말일 처리, 지운 달은 건너뜀) |
 | 💸 | **청구서 공유 · "입금했어요"** <sup>PRO</sup> | 고객이 계좌를 복사하고 입금을 알리면, 통장 확인 후 한 번에 입금 기록 — 확인 전엔 미수금 그대로 |
 | ⏳ | **답 기다리는 견적** | 보낸 지 7일 넘게 답이 없거나 유효기간이 임박한 견적을 모아 메일 · 문구 복사 · 14일 연장 |
 | 🧾 | **세금계산서 체크 · 부가세 CSV** <sup>PRO</sup> | 부가세 청구서마다 발행일 기록, "미발행" 필터, 1기 · 2기 부가세 자료 |
-| 🔔 | **고객 응답 · 입금 알림** | 대시보드에 승인 · 서명 · 수정 요청이 모이고 다음 단계 버튼으로 이어짐. 연체 · 기한 임박 청구서는 메일 · 카톡 문구로 안내하고 보낸 시각을 기록 |
+| 🔔 | **고객 응답 · 입금 알림** | 대시보드에 승인 · 서명 · 수정 요청이 모이고 다음 단계 버튼으로 이어짐 — **메일로도 알림**(설정에서 끄기). 연체 · 기한 임박 청구서는 메일 · 카톡 문구로 안내하고 보낸 시각을 기록 |
+| 🔑 | **계정** | 비밀번호 변경(다른 기기 로그아웃) · 메일로 재설정(30분 · 1회용 링크) · 내 데이터 전체 JSON 내보내기 |
 | 🧮 | **종합소득세 CSV** <sup>PRO</sup> | 연간 입금 내역 — 공급가액 · 부가세 · 원천징수세액을 견적서 금액 그대로 나누고, 거래처 사업자번호까지 |
 | 📝 | **계약서 기본 조항** <sup>PRO</sup> | 내 방식대로 조항 편집, 치환자 클릭 삽입 · 예시 미리 보기 · 오타 검사 |
 | 👥 | **거래처** | 담당자 · 회사 · 사업자번호 · 메모, 거래처별 거래 이력(누적 청구 · 평균 입금 소요 · 기한 대비 지연), 자주 쓰는 품목 |
@@ -153,6 +156,10 @@ cd backend && .venv/bin/python -m pytest -q
 | `CORS_ORIGINS` | `http://localhost:5173` | 쉼표로 구분 |
 | `FREE_CLIENT_LIMIT` | `3` | 무료 플랜 거래처 수 |
 | `APP_TZ` | `Asia/Seoul` | 연체·이번 달·발행일 기준 시간대 |
+| `SMTP_HOST` · `SMTP_PORT` · `SMTP_USER` · `SMTP_PASSWORD` | (없음) · `587` | 알림·비밀번호 재설정 메일. **없으면 보내지 않고 서버 로그에만 남김** (개발용) |
+| `SMTP_TLS` | `starttls` | `starttls` · `ssl` · `none` |
+| `MAIL_FROM` | `랜서노트 <no-reply@lancernote.local>` | 보내는 사람 |
+| `APP_URL` | `http://localhost:5173` | 메일 속 링크(재설정·문서 바로 가기)가 가리킬 프론트엔드 주소 |
 
 ## 구조
 
@@ -167,8 +174,9 @@ backend/
     transitions.py   문서 상태 전이 표 (승인·서명은 되돌릴 수 없음)
     migrate.py       시작 시 멱등 마이그레이션 (Alembic 도입 전까지)
     numbering.py     사용자·연도별 문서 번호 (삭제해도 중복 없음)
-    security.py      PBKDF2 비밀번호 해시, JWT
-  tests/             흐름 · 데이터 격리 · 요금제 · 공유 · 정기 청구 · 버그 회귀 테스트 (72개)
+    security.py      PBKDF2 비밀번호 해시, JWT(비밀번호 바꾸면 무효), 공유 링크 PIN
+    mailer.py        SMTP 발송 (미설정 시 로그) · diff.py 견적 수정 전후 비교
+  tests/             흐름 · 데이터 격리 · 요금제 · 공유 · 정기 청구 · 취소/환불 · 계정 · 버그 회귀 테스트 (94개)
 frontend/
   src/
     pages/           화면별 컴포넌트
@@ -182,16 +190,20 @@ docs/screenshots/    README 이미지
 | 메서드 | 경로 | 설명 |
 |---|---|---|
 | `POST` | `/api/auth/signup` · `/login` | 가입 · 로그인 (JWT) |
-| `GET·PUT` | `/api/auth/me` | 내 사업자 정보 |
+| `GET·PUT` | `/api/auth/me` | 내 사업자 정보 (+ `notify_email` 알림 메일) |
+| `PUT` | `/api/auth/me/password` | 비밀번호 변경 → 새 토큰 |
+| `POST` | `/api/auth/password/forgot` · `/reset` | 재설정 메일 요청 · 새 비밀번호 |
+| `GET` | `/api/auth/me/export` | 내 데이터 전체 (JSON) |
 | `CRUD` | `/api/clients` | 거래처 |
 | `CRUD` | `/api/quotes` | 견적서 (+ `/status`, `/duplicate`) |
 | `POST` | `/api/quotes/{id}/contract` | 견적서 → 계약서 |
 | `POST` | `/api/quotes/{id}/invoice` | 견적서 → 청구서 (선택: `splits` 분할) |
-| `CRUD` | `/api/contracts` | 계약서 (+ `/status`) |
+| `CRUD` | `/api/contracts` | 계약서 (+ `/status`, `/amend` 변경 계약서) |
 | `CRUD` | `/api/invoices` | 청구서 |
 | `POST·DELETE` | `/api/invoices/{id}/payments` | 입금 기록 |
 | `POST` | `/api/invoices/{id}/reminded` | 입금 안내 보낸 시각 기록 |
-| `PATCH` | `/api/invoices/{id}/tax-invoice` | 세금계산서 발행일 기록 |
+| `PATCH` | `/api/invoices/{id}/tax-invoice` (+ `/amended`) | 세금계산서 · 수정세금계산서 발행일 기록 |
+| `POST` | `/api/invoices/{id}/cancel` · `/restore` · `/refunds` | 청구 취소(받은 돈은 환불 기록) · 되돌리기 · 부분 환불(감액) |
 | `POST` | `/api/invoices/{id}/claims/{cid}/confirm` · `/dismiss` | 고객 입금 알림 확인 · 닫기 |
 | `CRUD` | `/api/recurring` (+ `GET /due`, `POST /generate`) | 정기 청구 (프로) |
 | `GET` | `/api/dashboard/followups` | 답 기다리는 견적 |
@@ -201,6 +213,7 @@ docs/screenshots/    README 이미지
 | `GET` | `/api/clients/{id}/summary` | 거래처별 거래 이력 |
 | `CRUD` | `/api/presets` | 자주 쓰는 품목 |
 | `POST·DELETE` | `/api/quotes/{id}/share` · `/api/contracts/{id}/share` | 공유 링크 만들기 · 끊기 (프로) |
+| `PUT` | `/api/{quotes,contracts,invoices}/{id}/share/settings` | 링크 만료일 · 비밀번호 (프로, 공개 API는 `X-Share-Pin` 헤더) |
 | `GET·POST` | `/api/public/quotes/{token}` (+ `/accept`, `/request-change`) | 고객용: 견적 보기 · 승인 · 수정 요청 (로그인 없음) |
 | `GET·POST` | `/api/public/contracts/{token}` (+ `/sign`) | 고객용: 계약서 보기 · 서명 |
 | `GET·PUT·DELETE` | `/api/auth/me/contract-template` | 계약서 기본 조항 (편집은 프로) |
@@ -211,7 +224,8 @@ docs/screenshots/    README 이미지
 
 - [ ] 결제 연동 (토스페이먼츠 · 포트원 정기결제) — 지금은 데모라 버튼만 누르면 플랜이 바뀝니다
 - [x] 고객용 공유 링크 — 로그인 없이 견적 승인 · 계약 서명 · 수정 요청
-- [ ] 지급 기한 알림 메일 자동 발송 (지금은 메일 앱 · 문구 복사 + 보낸 기록)
+- [ ] 지급 기한 알림 메일 자동 발송 (지금은 메일 앱 · 문구 복사 + 보낸 기록. 고객 응답 알림 메일은 완료)
+- [ ] 전자세금계산서 발행 연동 (팝빌 · 바로빌 — 지금은 발행일 · 수정 발행 기록만)
 - [ ] 직인 · 로고를 문서에 표시
 - [ ] 경비 기록과 연간 손익
 - [ ] Alembic 마이그레이션 (현재는 시작 시 `create_all`)
